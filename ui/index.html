@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VRAM Pulse — System Telemetry HUD</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- Top Status Strip + Tab Bar -->
+    <header class="hud-topbar">
+      <div class="topbar-left">
+        <span id="liveDot" class="live-dot"></span>
+        <span class="brand-title">VRAM PULSE</span>
+        <span id="adminBadge" class="chip-badge muted" hidden>Standard</span>
+        <span id="statusBadge" class="chip-badge ok">NVML + PDH</span>
+      </div>
+
+      <nav class="hud-tabs" role="tablist" aria-label="Sezioni dashboard">
+        <button class="hud-tab active" data-tab="gpu" role="tab" aria-selected="true" title="GPU e VRAM (Alt+1)">
+          <span>GPU / VRAM</span>
+          <span id="tabBadgeGpu" class="tab-pill">--%</span>
+        </button>
+        <button class="hud-tab" data-tab="sys" role="tab" aria-selected="false" title="CPU, RAM e processi (Alt+2)">
+          <span>CPU &amp; RAM</span>
+          <span id="tabBadgeSys" class="tab-pill">-- · --</span>
+        </button>
+        <button class="hud-tab" data-tab="startup" role="tab" aria-selected="false" title="Programmi di avvio (Alt+3)">
+          <span>Avvio</span>
+          <span id="tabBadgeStartup" class="tab-pill">--</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <div class="alert-control" title="Soglia notifica Windows VRAM critica">
+          <button id="bellBtn" class="icon-btn" title="Attiva/disattiva notifiche soglia">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+          </button>
+          <span class="ctrl-label">Alert</span>
+          <select id="thresholdSelect" class="hud-select compact" aria-label="Soglia Alert VRAM">
+            <option value="80">80%</option>
+            <option value="85">85%</option>
+            <option value="90" selected>90%</option>
+            <option value="95">95%</option>
+          </select>
+        </div>
+
+        <div id="trayWrap" class="export-wrap">
+          <button id="trayBtn" class="hud-btn" title="Scegli metriche da mostrare nella system tray">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="12" rx="2"/>
+              <line x1="7" y1="20" x2="17" y2="20"/>
+              <circle cx="17" cy="10" r="1.5" fill="currentColor"/>
+            </svg>
+            <span>Tray</span>
+          </button>
+          <div id="trayMenu" class="dropdown-menu tray-menu" hidden>
+            <div class="menu-title">Metriche nella System Tray</div>
+            <label class="menu-check">
+              <input type="checkbox" data-tray-metric="vram" checked>
+              <span class="dot-sq" style="background:#00f0ff"></span>
+              <span>VRAM occupata</span>
+            </label>
+            <label class="menu-check">
+              <input type="checkbox" data-tray-metric="cpu_temp">
+              <span class="dot-sq" style="background:#00ff9c"></span>
+              <span>Temp CPU (°C)</span>
+              <span id="trayCpuTempHint" class="menu-hint"></span>
+            </label>
+            <label class="menu-check">
+              <input type="checkbox" data-tray-metric="cpu_usage">
+              <span class="dot-sq" style="background:#38bdf8"></span>
+              <span>CPU Usage (%)</span>
+            </label>
+            <label class="menu-check">
+              <input type="checkbox" data-tray-metric="mem_usage">
+              <span class="dot-sq" style="background:#c084fc"></span>
+              <span>MEM Usage (%)</span>
+            </label>
+            <div class="menu-divider"></div>
+            <div class="menu-unit-row">
+              <span class="ctrl-label">Badge VRAM</span>
+              <div class="unit-pills">
+                <button type="button" class="unit-pill active" data-vram-unit="pct">%</button>
+                <button type="button" class="unit-pill" data-vram-unit="gb">GB</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button id="refreshBtn" class="hud-btn" title="Aggiorna scheda attiva">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <polyline points="21 3 21 9 15 9"/>
+          </svg>
+          <span>Aggiorna</span>
+        </button>
+
+        <div id="exportWrap" class="export-wrap">
+          <button id="exportBtn" class="hud-btn accent" title="Esporta snapshot GPU">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>Esporta</span>
+          </button>
+          <div id="exportMenu" class="dropdown-menu" hidden>
+            <button data-fmt="json">Esporta JSON completo</button>
+            <button data-fmt="csv">Esporta CSV processi</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ════════════ TAB 1: GPU / VRAM ════════════ -->
+    <main id="tabGpu" class="hud-grid tab-panel active">
+      <aside class="hud-card hero-card">
+        <div class="card-label">
+          <span>VRAM Allocata</span>
+          <span id="pressureLabel" class="pressure-tag ok">NOMINALE</span>
+        </div>
+
+        <div class="gauge-wrap">
+          <svg id="donutSvg" viewBox="0 0 250 250" class="donut-svg">
+            <circle cx="125" cy="125" r="98" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="18"/>
+            <circle id="gaugeOuterRing" cx="125" cy="125" r="112" fill="none" stroke="rgba(0,240,255,0.22)" stroke-width="1.5" stroke-dasharray="3 7"/>
+            <g id="donutSegments"></g>
+          </svg>
+          <div class="gauge-center">
+            <div id="vramPct" class="gauge-pct">--%</div>
+            <div id="vramRatio" class="gauge-sub">-- / -- GB</div>
+            <div id="vramFreePill" class="free-pill">LIBERA -- GB</div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-k">GPU Util</div>
+            <div id="statGpuUtil" class="stat-v">--%</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-k">Temp Core</div>
+            <div id="statTemp" class="stat-v temp">--°C</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-k">Power</div>
+            <div id="statPower" class="stat-v">-- W</div>
+            <div id="statPowerLim" class="stat-mini">cap -- W</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-k">Ventola / P-State</div>
+            <div id="statFan" class="stat-v">--</div>
+            <div id="statPstate" class="stat-mini">P--</div>
+          </div>
+        </div>
+
+        <div class="meta-strip">
+          <span id="statClocks" class="mono">Core -- MHz · Mem -- MHz</span>
+          <span id="statDriver" class="mono">DRV --</span>
+        </div>
+
+        <div class="legend-section">
+          <div class="card-label" style="margin-bottom:6px">
+            <span>Top Consumatori</span>
+            <span id="legendCount" class="mono muted-txt">0</span>
+          </div>
+          <div id="legendList" class="legend-list"></div>
+        </div>
+      </aside>
+
+      <section class="hud-right">
+        <div class="hud-card chart-card">
+          <div class="chart-header">
+            <div>
+              <h2 id="gpuNameTitle" class="section-title">Andamento Utilizzo VRAM</h2>
+              <div id="chartMeta" class="section-meta">Campionamento 1s · NVML + Contatori Windows WDDM</div>
+            </div>
+            <div class="chart-controls">
+              <div class="chart-stats mono">
+                <span>Picco <strong id="chartPeak">--%</strong></span>
+                <span>Media <strong id="chartAvg">--%</strong></span>
+                <span class="muted-txt" id="chartSamples">0 pt</span>
+              </div>
+              <div class="pill-group" data-group="gpu" role="tablist" aria-label="Intervallo grafico GPU">
+                <button class="pill-opt active" data-win="60">1m</button>
+                <button class="pill-opt" data-win="300">5m</button>
+                <button class="pill-opt" data-win="900">15m</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="chartWrap" class="chart-wrap">
+            <svg id="chartSvg" class="chart-svg" viewBox="0 0 760 170">
+              <defs>
+                <linearGradient id="chartAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop id="gradStopTop" offset="0%" stop-color="#00f0ff" stop-opacity="0.38"/>
+                  <stop id="gradStopBot" offset="100%" stop-color="#00f0ff" stop-opacity="0.01"/>
+                </linearGradient>
+              </defs>
+              <g id="chartGrid"></g>
+              <line id="thresh75Line" stroke="rgba(245,158,11,0.34)" stroke-dasharray="4 6" stroke-width="1"/>
+              <line id="threshCritLine" stroke="rgba(255,61,113,0.62)" stroke-dasharray="5 4" stroke-width="1.2"/>
+              <text id="threshCritLabel" text-anchor="end" fill="#ff85a5" font-size="9.5" font-family="Cascadia Code, Consolas, monospace">Soglia 90%</text>
+              <path id="chartArea" fill="url(#chartAreaGrad)" d=""/>
+              <path id="chartLine" fill="none" stroke="#00f0ff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" d=""/>
+              <circle id="chartPeakDot" r="3" fill="#fbbf24" opacity="0"/>
+              <circle id="chartLastHalo" r="9" fill="#00f0ff" opacity="0.22"/>
+              <circle id="chartLastDot" r="4.5" fill="#00f0ff"/>
+              <line id="chartHoverLine" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" stroke-width="1" opacity="0"/>
+              <circle id="chartHoverDot" r="4" fill="#ffffff" stroke="#00f0ff" stroke-width="2" opacity="0"/>
+            </svg>
+            <div id="chartTooltip" class="chart-tooltip" hidden></div>
+          </div>
+        </div>
+
+        <div class="hud-card proc-card">
+          <div class="proc-header">
+            <div class="card-label" style="margin:0">
+              <span>Processi GPU e Albero</span>
+              <span id="procCountTag" class="mono muted-txt">0 radici · 0 totali</span>
+            </div>
+            <div class="proc-quick-btns">
+              <button id="expandAllBtn" class="hud-btn small">Espandi tutto</button>
+              <button id="collapseAllBtn" class="hud-btn small">Comprimi tutto</button>
+            </div>
+          </div>
+
+          <div class="proc-toolbar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="searchInput" type="text" placeholder="Filtra nome, PID o riga di comando..." autocomplete="off">
+              <button id="clearSearchBtn" class="clear-btn" hidden title="Pulisci filtro">×</button>
+            </div>
+
+            <div class="filter-chips" id="filterChips">
+              <button class="filter-chip active" data-api="ALL">Tutti</button>
+              <button class="filter-chip" data-api="CUDA">CUDA</button>
+              <button class="filter-chip" data-api="3D">3D</button>
+              <button class="filter-chip" data-api="Compute">Compute</button>
+              <button class="filter-chip" data-api="Video">Video</button>
+              <button class="filter-chip" data-api="WDDM">Sistema</button>
+            </div>
+
+            <select id="sortSelect" class="hud-select" aria-label="Ordina processi GPU">
+              <option value="vram">Ordina: VRAM ↓</option>
+              <option value="util">Ordina: GPU Util ↓</option>
+              <option value="name">Ordina: Nome A–Z</option>
+              <option value="pid">Ordina: PID ↑</option>
+            </select>
+          </div>
+
+          <div class="proc-head">
+            <div>Processo / Albero</div>
+            <div>PID</div>
+            <div>API</div>
+            <div>VRAM Dedicata</div>
+            <div>Shared</div>
+            <div>Util</div>
+            <div style="text-align:right">Azioni</div>
+          </div>
+
+          <div id="procList" class="proc-list">
+            <div class="empty-state">In attesa dei dati GPU...</div>
+          </div>
+
+          <div id="detailStrip" class="detail-strip">
+            <div class="detail-main">
+              <div class="detail-k">Seleziona un processo per ispezionarne i dettagli</div>
+              <div class="detail-path muted-txt">Nessun processo selezionato</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ════════════ TAB 2: CPU & RAM ════════════ -->
+    <main id="tabSys" class="hud-grid tab-panel">
+      <aside class="hud-card hero-card">
+        <div class="card-label">
+          <span>CPU &amp; Memoria</span>
+          <span id="sysCpuCoresTag" class="mono muted-txt">--C / --T</span>
+        </div>
+
+        <!-- Dual Radial Gauges -->
+        <div class="dual-gauges">
+          <div class="mini-gauge-box">
+            <svg viewBox="0 0 140 140" class="donut-svg">
+              <circle cx="70" cy="70" r="54" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="11"/>
+              <circle id="cpuArc" cx="70" cy="70" r="54" fill="none" stroke="#00f0ff" stroke-width="11" stroke-linecap="round"
+                style="transition: stroke-dasharray 0.35s ease, stroke 0.3s ease"/>
+            </svg>
+            <div class="gauge-center">
+              <div id="cpuPctVal" class="mini-gauge-pct">--%</div>
+              <div class="mini-gauge-lbl">CPU</div>
+              <div id="cpuClockCenter" class="mini-gauge-sub">-- GHz</div>
+            </div>
+          </div>
+
+          <div class="mini-gauge-box">
+            <svg viewBox="0 0 140 140" class="donut-svg">
+              <circle cx="70" cy="70" r="54" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="11"/>
+              <circle id="ramArc" cx="70" cy="70" r="54" fill="none" stroke="#a855f7" stroke-width="11" stroke-linecap="round"
+                style="transition: stroke-dasharray 0.35s ease, stroke 0.3s ease"/>
+            </svg>
+            <div class="gauge-center">
+              <div id="ramPctVal" class="mini-gauge-pct">--%</div>
+              <div class="mini-gauge-lbl">RAM</div>
+              <div id="ramSpeedCenter" class="mini-gauge-sub">-- MT/s</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-k">Clock CPU Live</div>
+            <div id="statCpuClock" class="stat-v">-- GHz</div>
+            <div id="statCpuBase" class="stat-mini">base -- GHz</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-k">RAM In Uso</div>
+            <div id="statRamUsed" class="stat-v" style="color:#d8b4fe">-- GB</div>
+            <div id="statRamFree" class="stat-mini">libera -- GB</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-k">RAM Clock / DIMM</div>
+            <div id="statRamClock" class="stat-v" style="font-size:15px">-- MT/s</div>
+            <div id="statRamDimms" class="stat-mini">--</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-k">Swap / Uptime</div>
+            <div id="statSwap" class="stat-v" style="font-size:15px">-- GB</div>
+            <div id="statUptime" class="stat-mini">--</div>
+          </div>
+        </div>
+
+        <div class="cores-section">
+          <div class="card-label" style="margin-bottom:7px">
+            <span>Carico per Thread</span>
+            <span id="sysProcTotalTag" class="mono muted-txt">-- proc</span>
+          </div>
+          <div id="coresGrid" class="cores-grid"></div>
+        </div>
+      </aside>
+
+      <section class="hud-right">
+        <div class="hud-card chart-card">
+          <div class="chart-header">
+            <div>
+              <h2 id="sysCpuName" class="section-title">CPU &amp; RAM in Tempo Reale</h2>
+              <div class="section-meta">
+                <span class="series-dot" style="background:#00f0ff"></span> CPU % &nbsp;
+                <span class="series-dot" style="background:#a855f7"></span> RAM % · Clock live via Windows PDH
+              </div>
+            </div>
+            <div class="chart-controls">
+              <div class="chart-stats mono">
+                <span style="color:#67e8f9">CPU picco <strong id="sysCpuPeak">--%</strong></span>
+                <span style="color:#d8b4fe">RAM media <strong id="sysRamAvg">--%</strong></span>
+                <span class="muted-txt" id="sysChartSamples">0 pt</span>
+              </div>
+              <div class="pill-group" data-group="sys" role="tablist" aria-label="Intervallo grafico CPU RAM">
+                <button class="pill-opt active" data-win="60">1m</button>
+                <button class="pill-opt" data-win="300">5m</button>
+                <button class="pill-opt" data-win="900">15m</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="sysChartWrap" class="chart-wrap">
+            <svg id="sysChartSvg" class="chart-svg" viewBox="0 0 760 170">
+              <defs>
+                <linearGradient id="cpuAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#00f0ff" stop-opacity="0.30"/>
+                  <stop offset="100%" stop-color="#00f0ff" stop-opacity="0.01"/>
+                </linearGradient>
+                <linearGradient id="ramAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#a855f7" stop-opacity="0.24"/>
+                  <stop offset="100%" stop-color="#a855f7" stop-opacity="0.01"/>
+                </linearGradient>
+              </defs>
+              <g id="sysChartGrid"></g>
+              <path id="ramChartArea" fill="url(#ramAreaGrad)" d=""/>
+              <path id="ramChartLine" fill="none" stroke="#a855f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d=""/>
+              <path id="cpuChartArea" fill="url(#cpuAreaGrad)" d=""/>
+              <path id="cpuChartLine" fill="none" stroke="#00f0ff" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" d=""/>
+              <circle id="ramLastDot" r="4" fill="#a855f7"/>
+              <circle id="cpuLastDot" r="4.5" fill="#00f0ff"/>
+              <line id="sysHoverLine" stroke="rgba(255,255,255,0.28)" stroke-dasharray="3 3" stroke-width="1" opacity="0"/>
+              <circle id="sysHoverCpuDot" r="4" fill="#fff" stroke="#00f0ff" stroke-width="2" opacity="0"/>
+              <circle id="sysHoverRamDot" r="4" fill="#fff" stroke="#a855f7" stroke-width="2" opacity="0"/>
+            </svg>
+            <div id="sysChartTooltip" class="chart-tooltip" hidden></div>
+          </div>
+        </div>
+
+        <div class="hud-card proc-card">
+          <div class="proc-header">
+            <div class="card-label" style="margin:0">
+              <span>Albero Processi Sistema</span>
+              <span id="sysProcCountTag" class="mono muted-txt">0 radici · 0 totali</span>
+            </div>
+            <div class="proc-quick-btns">
+              <button id="sysExpandAllBtn" class="hud-btn small">Espandi tutto</button>
+              <button id="sysCollapseAllBtn" class="hud-btn small">Comprimi tutto</button>
+            </div>
+          </div>
+
+          <div class="proc-toolbar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input id="sysSearchInput" type="text" placeholder="Filtra nome, PID, utente o comando..." autocomplete="off">
+              <button id="sysClearSearchBtn" class="clear-btn" hidden title="Pulisci filtro">×</button>
+            </div>
+
+            <div class="filter-chips" id="sysFilterChips">
+              <button class="filter-chip active" data-filter="ALL">Tutti</button>
+              <button class="filter-chip" data-filter="CPU">CPU &gt; 0.5%</button>
+              <button class="filter-chip" data-filter="RAM">RAM &gt; 100M</button>
+              <button class="filter-chip" data-filter="PROT">Protetti</button>
+            </div>
+
+            <select id="sysSortSelect" class="hud-select" aria-label="Ordina processi sistema">
+              <option value="ram">Ordina: RAM ↓</option>
+              <option value="cpu">Ordina: CPU ↓</option>
+              <option value="name">Ordina: Nome A–Z</option>
+              <option value="pid">Ordina: PID ↑</option>
+            </select>
+          </div>
+
+          <div class="sys-proc-head">
+            <div>Processo / Albero</div>
+            <div>PID</div>
+            <div>Thread</div>
+            <div>RAM (RSS)</div>
+            <div>CPU %</div>
+            <div>Utente</div>
+            <div style="text-align:right">Azioni</div>
+          </div>
+
+          <div id="sysProcList" class="proc-list">
+            <div class="empty-state">Caricamento albero processi...</div>
+          </div>
+
+          <div id="sysDetailStrip" class="detail-strip">
+            <div class="detail-main">
+              <div class="detail-k">Seleziona un processo per ispezionarne i dettagli</div>
+              <div class="detail-path muted-txt">Nessun processo selezionato</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ════════════ TAB 3: STARTUP PROGRAMS ════════════ -->
+    <main id="tabStartup" class="startup-view tab-panel">
+      <section class="startup-kpi-strip">
+        <div class="hud-card kpi-card">
+          <div class="stat-k">Totali</div>
+          <div id="stTotal" class="stat-v">--</div>
+        </div>
+        <div class="hud-card kpi-card">
+          <div class="stat-k">Attivi</div>
+          <div id="stEnabled" class="stat-v" style="color:#4effb8">--</div>
+        </div>
+        <div class="hud-card kpi-card">
+          <div class="stat-k">Disabilitati</div>
+          <div id="stDisabled" class="stat-v" style="color:#94a3b8">--</div>
+        </div>
+        <div class="hud-card kpi-card">
+          <div class="stat-k">Registro</div>
+          <div id="stRegistry" class="stat-v" style="color:#38bdf8">--</div>
+        </div>
+        <div class="hud-card kpi-card">
+          <div class="stat-k">Cartella Avvio</div>
+          <div id="stFolder" class="stat-v" style="color:#c084fc">--</div>
+        </div>
+      </section>
+
+      <section class="hud-card startup-card">
+        <div class="proc-header">
+          <div>
+            <h2 class="section-title">Programmi di Avvio Windows</h2>
+            <div class="section-meta">Usa le chiavi ufficiali <code>StartupApproved</code>: reversibile al 100% e sincronizzato con Gestione attività</div>
+          </div>
+        </div>
+
+        <div class="proc-toolbar">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <input id="stSearchInput" type="text" placeholder="Filtra nome, comando o posizione..." autocomplete="off">
+            <button id="stClearSearchBtn" class="clear-btn" hidden title="Pulisci filtro">×</button>
+          </div>
+
+          <div class="filter-chips" id="stFilterChips">
+            <button class="filter-chip active" data-filter="ALL">Tutti</button>
+            <button class="filter-chip" data-filter="ENABLED">Attivi</button>
+            <button class="filter-chip" data-filter="DISABLED">Disabilitati</button>
+            <button class="filter-chip" data-filter="REGISTRY">Registro</button>
+            <button class="filter-chip" data-filter="FOLDER">Cartella</button>
+          </div>
+
+          <select id="stSortSelect" class="hud-select" aria-label="Ordina programmi avvio">
+            <option value="status">Ordina: Stato</option>
+            <option value="name">Ordina: Nome A–Z</option>
+            <option value="source">Ordina: Origine</option>
+          </select>
+        </div>
+
+        <div class="st-head">
+          <div>Programma</div>
+          <div>Origine</div>
+          <div>Comando / Percorso</div>
+          <div>Stato</div>
+          <div style="text-align:right">Attivo</div>
+        </div>
+
+        <div id="stList" class="proc-list">
+          <div class="empty-state">Caricamento programmi di avvio...</div>
+        </div>
+
+        <div id="stDetailStrip" class="detail-strip">
+          <div class="detail-main">
+            <div class="detail-k">Seleziona un programma di avvio</div>
+            <div class="detail-path muted-txt">Nessun elemento selezionato</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Shared Kill Confirmation Modal -->
+  <div id="confirmModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <h3 id="modalTitle">Conferma terminazione</h3>
+        <button id="modalCloseBtn" class="clear-btn" aria-label="Chiudi">×</button>
+      </div>
+      <p id="modalDesc" class="modal-desc"></p>
+      <div id="modalList" class="modal-list"></div>
+      <div id="modalWarn" class="modal-warn" hidden></div>
+      <label class="force-check">
+        <input id="forceKillCheck" type="checkbox">
+        <span>Forza chiusura immediata (<code>kill</code> senza attesa graceful)</span>
+      </label>
+      <div class="modal-actions">
+        <button id="modalCancelBtn" class="hud-btn">Annulla</button>
+        <button id="modalConfirmBtn" class="hud-btn danger">Termina</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

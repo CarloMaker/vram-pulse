@@ -1,0 +1,6 @@
+pywebview>=5.1
+nvidia-ml-py>=12.535.108
+psutil>=5.9.0
+pystray>=0.19.5
+Pillow>=10.0.0
+pywin32>=306

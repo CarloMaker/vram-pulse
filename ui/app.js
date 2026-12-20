@@ -1,0 +1,1511 @@
+(() => {
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const PAD_L = 40, PAD_R = 14, PAD_T = 14, PAD_B = 22;
+
+  let gpuChartW = 760, gpuChartH = 168;
+  let sysChartW = 760, sysChartH = 168;
+
+  const $ = (id) => document.getElementById(id);
+
+  const ui = {
+    appShell: $('appShell'),
+    adminBadge: $('adminBadge'),
+    statusBadge: $('statusBadge'),
+    tabBadgeGpu: $('tabBadgeGpu'),
+    tabBadgeSys: $('tabBadgeSys'),
+    tabBadgeStartup: $('tabBadgeStartup'),
+    bellBtn: $('bellBtn'),
+    thresholdSelect: $('thresholdSelect'),
+    trayWrap: $('trayWrap'),
+    trayBtn: $('trayBtn'),
+    trayMenu: $('trayMenu'),
+    trayCpuTempHint: $('trayCpuTempHint'),
+    refreshBtn: $('refreshBtn'),
+    exportWrap: $('exportWrap'),
+    exportBtn: $('exportBtn'),
+    exportMenu: $('exportMenu'),
+    tabGpu: $('tabGpu'),
+    tabSys: $('tabSys'),
+    tabStartup: $('tabStartup'),
+    // GPU tab
+    pressureLabel: $('pressureLabel'),
+    donutSegments: $('donutSegments'),
+    gaugeOuterRing: $('gaugeOuterRing'),
+    vramPct: $('vramPct'),
+    vramRatio: $('vramRatio'),
+    vramFreePill: $('vramFreePill'),
+    statGpuUtil: $('statGpuUtil'),
+    statTemp: $('statTemp'),
+    statPower: $('statPower'),
+    statPowerLim: $('statPowerLim'),
+    statFan: $('statFan'),
+    statPstate: $('statPstate'),
+    statClocks: $('statClocks'),
+    statDriver: $('statDriver'),
+    legendCount: $('legendCount'),
+    legendList: $('legendList'),
+    gpuNameTitle: $('gpuNameTitle'),
+    chartMeta: $('chartMeta'),
+    chartPeak: $('chartPeak'),
+    chartAvg: $('chartAvg'),
+    chartSamples: $('chartSamples'),
+    chartWrap: $('chartWrap'),
+    chartSvg: $('chartSvg'),
+    chartGrid: $('chartGrid'),
+    thresh75Line: $('thresh75Line'),
+    threshCritLine: $('threshCritLine'),
+    threshCritLabel: $('threshCritLabel'),
+    gradStopTop: $('gradStopTop'),
+    gradStopBot: $('gradStopBot'),
+    chartArea: $('chartArea'),
+    chartLine: $('chartLine'),
+    chartPeakDot: $('chartPeakDot'),
+    chartLastHalo: $('chartLastHalo'),
+    chartLastDot: $('chartLastDot'),
+    chartHoverLine: $('chartHoverLine'),
+    chartHoverDot: $('chartHoverDot'),
+    chartTooltip: $('chartTooltip'),
+    procCountTag: $('procCountTag'),
+    expandAllBtn: $('expandAllBtn'),
+    collapseAllBtn: $('collapseAllBtn'),
+    searchInput: $('searchInput'),
+    clearSearchBtn: $('clearSearchBtn'),
+    filterChips: $('filterChips'),
+    sortSelect: $('sortSelect'),
+    procList: $('procList'),
+    detailStrip: $('detailStrip'),
+    // CPU/RAM tab
+    sysCpuCoresTag: $('sysCpuCoresTag'),
+    cpuArc: $('cpuArc'),
+    ramArc: $('ramArc'),
+    cpuPctVal: $('cpuPctVal'),
+    cpuClockCenter: $('cpuClockCenter'),
+    ramPctVal: $('ramPctVal'),
+    ramSpeedCenter: $('ramSpeedCenter'),
+    statCpuClock: $('statCpuClock'),
+    statCpuBase: $('statCpuBase'),
+    statRamUsed: $('statRamUsed'),
+    statRamFree: $('statRamFree'),
+    statRamClock: $('statRamClock'),
+    statRamDimms: $('statRamDimms'),
+    statSwap: $('statSwap'),
+    statUptime: $('statUptime'),
+    sysProcTotalTag: $('sysProcTotalTag'),
+    coresGrid: $('coresGrid'),
+    sysCpuName: $('sysCpuName'),
+    sysCpuPeak: $('sysCpuPeak'),
+    sysRamAvg: $('sysRamAvg'),
+    sysChartSamples: $('sysChartSamples'),
+    sysChartWrap: $('sysChartWrap'),
+    sysChartSvg: $('sysChartSvg'),
+    sysChartGrid: $('sysChartGrid'),
+    cpuChartArea: $('cpuChartArea'),
+    cpuChartLine: $('cpuChartLine'),
+    ramChartArea: $('ramChartArea'),
+    ramChartLine: $('ramChartLine'),
+    cpuLastDot: $('cpuLastDot'),
+    ramLastDot: $('ramLastDot'),
+    sysHoverLine: $('sysHoverLine'),
+    sysHoverCpuDot: $('sysHoverCpuDot'),
+    sysHoverRamDot: $('sysHoverRamDot'),
+    sysChartTooltip: $('sysChartTooltip'),
+    sysProcCountTag: $('sysProcCountTag'),
+    sysExpandAllBtn: $('sysExpandAllBtn'),
+    sysCollapseAllBtn: $('sysCollapseAllBtn'),
+    sysSearchInput: $('sysSearchInput'),
+    sysClearSearchBtn: $('sysClearSearchBtn'),
+    sysFilterChips: $('sysFilterChips'),
+    sysSortSelect: $('sysSortSelect'),
+    sysProcList: $('sysProcList'),
+    sysDetailStrip: $('sysDetailStrip'),
+    // Startup tab
+    stTotal: $('stTotal'),
+    stEnabled: $('stEnabled'),
+    stDisabled: $('stDisabled'),
+    stRegistry: $('stRegistry'),
+    stFolder: $('stFolder'),
+    stSearchInput: $('stSearchInput'),
+    stClearSearchBtn: $('stClearSearchBtn'),
+    stFilterChips: $('stFilterChips'),
+    stSortSelect: $('stSortSelect'),
+    stList: $('stList'),
+    stDetailStrip: $('stDetailStrip'),
+    // Modal & toast
+    confirmModal: $('confirmModal'),
+    modalTitle: $('modalTitle'),
+    modalDesc: $('modalDesc'),
+    modalList: $('modalList'),
+    modalWarn: $('modalWarn'),
+    forceKillCheck: $('forceKillCheck'),
+    modalCloseBtn: $('modalCloseBtn'),
+    modalCancelBtn: $('modalCancelBtn'),
+    modalConfirmBtn: $('modalConfirmBtn'),
+    toast: $('toast'),
+  };
+
+  const state = {
+    activeTab: 'gpu',
+    // GPU
+    gpuWindowSec: 60,
+    gpuSearch: '',
+    gpuApiFilter: 'ALL',
+    gpuSortBy: 'vram',
+    gpuExpanded: new Set(),
+    gpuAutoExpanded: false,
+    gpuSelectedPid: null,
+    gpuData: null,
+    gpuChartPts: [],
+    lastLegendSig: '',
+    lastGpuProcSig: '',
+    lastGpuDetailSig: '',
+    // System
+    sysWindowSec: 60,
+    sysSearch: '',
+    sysFilter: 'ALL',
+    sysSortBy: 'ram',
+    sysExpanded: new Set(),
+    sysSelectedPid: null,
+    sysData: null,
+    sysChartPts: [],
+    lastSysProcSig: '',
+    lastSysDetailSig: '',
+    // Startup
+    stData: null,
+    stSearch: '',
+    stFilter: 'ALL',
+    stSortBy: 'status',
+    stSelectedId: null,
+    // Shared
+    config: null,
+    pendingKill: null,
+    pollTimer: null,
+    toastTimer: null,
+  };
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function svgEl(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  }
+
+  function fmtGb(mib) { return (Number(mib || 0) / 1024).toFixed(2) + ' GB'; }
+  function fmtGb1(mib) { return (Number(mib || 0) / 1024).toFixed(1) + ' GB'; }
+  function fmtShortMem(mib) {
+    const v = Number(mib || 0);
+    return v >= 1024 ? (v / 1024).toFixed(2) + 'G' : Math.round(v) + 'M';
+  }
+  function fmtMib(mib) { return Math.round(Number(mib || 0)).toLocaleString('it-IT') + ' MiB'; }
+  function fmtGhz(mhz) {
+    const v = Number(mhz || 0);
+    return v > 0 ? (v / 1000).toFixed(2) + ' GHz' : '-- GHz';
+  }
+  function fmtUptime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec || 0)));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return d > 0 ? `up ${d}g ${h}h ${m}m` : `up ${h}h ${m}m`;
+  }
+
+  function apiClass(api) {
+    const k = String(api || 'WDDM').toLowerCase();
+    if (k === 'cuda') return 't-cuda';
+    if (k === 'compute') return 't-compute';
+    if (k === '3d') return 't-3d';
+    if (k === 'video') return 't-video';
+    if (k === 'copy') return 't-copy';
+    return 't-wddm';
+  }
+
+  function showToast(msg, kind = 'info') {
+    ui.toast.textContent = msg;
+    ui.toast.className = `toast show ${kind}`;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => { ui.toast.className = 'toast'; }, 4000);
+  }
+
+  function syncTrayControls(cfg, cpuTempC) {
+    if (cfg) {
+      state.config = cfg;
+      const tm = cfg.tray_metrics || {};
+      ui.trayMenu.querySelectorAll('input[data-tray-metric]').forEach((chk) => {
+        const key = chk.dataset.trayMetric;
+        chk.checked = Boolean(tm[key]);
+      });
+      const unit = cfg.vram_tray_unit === 'gb' ? 'gb' : 'pct';
+      ui.trayMenu.querySelectorAll('.unit-pill').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.vramUnit === unit);
+      });
+    }
+    if (cpuTempC !== undefined) {
+      ui.trayCpuTempHint.textContent = cpuTempC != null ? `${Math.round(cpuTempC)}°C` : 'N/D';
+    }
+  }
+
+  function updateQuickBadges(quick, isAdmin) {
+    if (quick) {
+      if (quick.gpu_pct !== undefined) ui.tabBadgeGpu.textContent = `${Math.round(quick.gpu_pct)}%`;
+      if (quick.cpu_pct !== undefined && quick.ram_pct !== undefined) {
+        ui.tabBadgeSys.textContent = `${Math.round(quick.cpu_pct)}% · ${Math.round(quick.ram_pct)}%`;
+      }
+      if (quick.cpu_temp_c !== undefined) {
+        syncTrayControls(null, quick.cpu_temp_c);
+      }
+    }
+    if (isAdmin !== undefined) {
+      ui.adminBadge.hidden = false;
+      ui.adminBadge.textContent = isAdmin ? 'Admin' : 'Standard';
+      ui.adminBadge.className = `chip-badge ${isAdmin ? 'ok' : 'muted'}`;
+    }
+  }
+
+  function buildGrid(groupEl, w, h, prefix, winSec) {
+    groupEl.innerHTML = '';
+    const iw = w - PAD_L - PAD_R;
+    const ih = h - PAD_T - PAD_B;
+    for (const pct of [0, 25, 50, 75, 100]) {
+      const y = PAD_T + (1 - pct / 100) * ih;
+      groupEl.appendChild(svgEl('line', {
+        x1: PAD_L, y1: y, x2: w - PAD_R, y2: y,
+        stroke: 'rgba(255,255,255,0.06)', 'stroke-dasharray': '3 4',
+      }));
+      const t = svgEl('text', {
+        x: PAD_L - 8, y: y + 3.5, 'text-anchor': 'end', fill: '#64748b',
+        'font-size': '10', 'font-family': 'Cascadia Code, Consolas, monospace',
+      });
+      t.textContent = `${pct}%`;
+      groupEl.appendChild(t);
+    }
+    const leftTxt = winSec === 60 ? '-60s' : (winSec === 300 ? '-5m' : '-15m');
+    const midTxt = winSec === 60 ? '-30s' : (winSec === 300 ? '-2.5m' : '-7.5m');
+    [
+      { id: `${prefix}L`, x: PAD_L, anchor: 'start', txt: leftTxt },
+      { id: `${prefix}M`, x: PAD_L + iw / 2, anchor: 'middle', txt: midTxt },
+      { id: `${prefix}R`, x: w - PAD_R, anchor: 'end', txt: 'ora' },
+    ].forEach((lbl) => {
+      const t = svgEl('text', {
+        id: lbl.id, x: lbl.x, y: h - 4, 'text-anchor': lbl.anchor, fill: '#64748b',
+        'font-size': '10', 'font-family': 'Cascadia Code, Consolas, monospace',
+      });
+      t.textContent = lbl.txt;
+      groupEl.appendChild(t);
+    });
+  }
+
+  function syncGpuChartSize() {
+    const w = Math.max(320, Math.round(ui.chartWrap.clientWidth || 760));
+    const h = Math.max(130, Math.round(ui.chartWrap.clientHeight || 168));
+    if (w !== gpuChartW || h !== gpuChartH || !ui.chartGrid.children.length) {
+      gpuChartW = w;
+      gpuChartH = h;
+      ui.chartSvg.setAttribute('viewBox', `0 0 ${gpuChartW} ${gpuChartH}`);
+      buildGrid(ui.chartGrid, gpuChartW, gpuChartH, 'gAx', state.gpuWindowSec);
+    }
+  }
+
+  function syncSysChartSize() {
+    const w = Math.max(320, Math.round(ui.sysChartWrap.clientWidth || 760));
+    const h = Math.max(130, Math.round(ui.sysChartWrap.clientHeight || 168));
+    if (w !== sysChartW || h !== sysChartH || !ui.sysChartGrid.children.length) {
+      sysChartW = w;
+      sysChartH = h;
+      ui.sysChartSvg.setAttribute('viewBox', `0 0 ${sysChartW} ${sysChartH}`);
+      buildGrid(ui.sysChartGrid, sysChartW, sysChartH, 'sAx', state.sysWindowSec);
+    }
+  }
+
+  function updateAxisLabelText(prefix, winSec) {
+    const l = $(`${prefix}L`), m = $(`${prefix}M`);
+    if (l) l.textContent = winSec === 60 ? '-60s' : (winSec === 300 ? '-5m' : '-15m');
+    if (m) m.textContent = winSec === 60 ? '-30s' : (winSec === 300 ? '-2.5m' : '-7.5m');
+  }
+
+  /* ══════════════════════════════════════════════
+     TAB 1: GPU / VRAM
+  ══════════════════════════════════════════════ */
+  function renderGauge(gpu, procs) {
+    const totalMib = Math.max(1, Number(gpu.total_mib || 0));
+    const usedMib = Number(gpu.used_mib || 0);
+    const freeMib = Number(gpu.free_mib || 0);
+    const pct = Number(gpu.pct || 0);
+
+    ui.vramPct.textContent = gpu.total_mib ? `${Math.round(pct)}%` : '--%';
+    ui.vramRatio.textContent = gpu.total_mib ? `${fmtGb(usedMib)} / ${fmtGb(totalMib)}` : '-- / -- GB';
+    ui.vramFreePill.textContent = gpu.total_mib ? `LIBERA ${fmtGb(freeMib)}` : 'LIBERA -- GB';
+
+    const circ = 2 * Math.PI * 98;
+    const top = procs.slice(0, 7);
+    const accounted = top.reduce((s, p) => s + Number(p.tree_dedicated_mib || 0), 0);
+    const unattributed = Math.max(0, usedMib - accounted);
+
+    const segments = top
+      .filter(p => Number(p.tree_dedicated_mib || 0) >= 1)
+      .map(p => ({ color: p.color, mib: Number(p.tree_dedicated_mib || 0) }));
+    if (unattributed >= 20) segments.push({ color: '#334155', mib: unattributed });
+
+    while (ui.donutSegments.children.length > segments.length) ui.donutSegments.removeChild(ui.donutSegments.lastChild);
+    while (ui.donutSegments.children.length < segments.length) {
+      ui.donutSegments.appendChild(svgEl('circle', {
+        cx: 125, cy: 125, r: 98, fill: 'none', 'stroke-width': 18, 'stroke-linecap': 'butt',
+        style: 'transition: stroke-dasharray 0.35s ease, stroke-dashoffset 0.35s ease;',
+      }));
+    }
+
+    let offset = 0;
+    segments.forEach((seg, idx) => {
+      const frac = Math.min(1, seg.mib / totalMib);
+      const len = Math.max(0, frac * circ - 2.2);
+      const node = ui.donutSegments.children[idx];
+      node.setAttribute('stroke', seg.color);
+      node.setAttribute('stroke-dasharray', `${len} ${circ}`);
+      node.setAttribute('stroke-dashoffset', String(-offset));
+      offset += frac * circ;
+    });
+  }
+
+  function renderLegend(procs) {
+    const top = procs.slice(0, 5);
+    const sig = top.map(p => `${p.pid}:${p.tree_dedicated_mib}:${p.pid === state.gpuSelectedPid ? 1 : 0}`).join('|');
+    ui.legendCount.textContent = String(procs.length);
+    if (sig === state.lastLegendSig) return;
+    state.lastLegendSig = sig;
+    ui.legendList.innerHTML = '';
+    if (!top.length) {
+      ui.legendList.appendChild(el('div', 'muted-txt mono', 'Nessun processo GPU'));
+      return;
+    }
+    for (const p of top) {
+      const btn = el('button', `legend-row${p.pid === state.gpuSelectedPid ? ' active' : ''}`);
+      const left = el('span', 'legend-left');
+      const sq = el('span', 'dot-sq');
+      sq.style.background = p.color;
+      left.appendChild(sq);
+      left.appendChild(el('span', 'legend-name', p.name));
+      btn.appendChild(left);
+      btn.appendChild(el('span', 'mono', fmtShortMem(p.tree_dedicated_mib)));
+      btn.addEventListener('click', () => {
+        state.gpuSelectedPid = p.pid;
+        renderGpuTab(state.gpuData);
+      });
+      ui.legendList.appendChild(btn);
+    }
+  }
+
+  function renderGpuChart(history, thresholdPct, accent) {
+    syncGpuChartSize();
+    updateAxisLabelText('gAx', state.gpuWindowSec);
+    const iw = gpuChartW - PAD_L - PAD_R;
+    const ih = gpuChartH - PAD_T - PAD_B;
+    const y75 = PAD_T + (1 - 75 / 100) * ih;
+    const yCrit = PAD_T + (1 - thresholdPct / 100) * ih;
+
+    ui.thresh75Line.setAttribute('x1', PAD_L); ui.thresh75Line.setAttribute('x2', gpuChartW - PAD_R);
+    ui.thresh75Line.setAttribute('y1', y75); ui.thresh75Line.setAttribute('y2', y75);
+    ui.threshCritLine.setAttribute('x1', PAD_L); ui.threshCritLine.setAttribute('x2', gpuChartW - PAD_R);
+    ui.threshCritLine.setAttribute('y1', yCrit); ui.threshCritLine.setAttribute('y2', yCrit);
+    ui.threshCritLabel.setAttribute('x', gpuChartW - PAD_R - 4);
+    ui.threshCritLabel.setAttribute('y', Math.max(PAD_T + 9, yCrit - 4));
+    ui.threshCritLabel.textContent = `Soglia ${thresholdPct}%`;
+
+    ui.gradStopTop.setAttribute('stop-color', accent);
+    ui.gradStopBot.setAttribute('stop-color', accent);
+    ui.chartLine.setAttribute('stroke', accent);
+    ui.chartLastDot.setAttribute('fill', accent);
+    ui.chartLastHalo.setAttribute('fill', accent);
+    ui.chartHoverDot.setAttribute('stroke', accent);
+
+    const pts = (history && history.points) || [];
+    ui.chartPeak.textContent = pts.length ? `${Number(history.peak_pct || 0).toFixed(1)}%` : '--%';
+    ui.chartAvg.textContent = pts.length ? `${Number(history.avg_pct || 0).toFixed(1)}%` : '--%';
+    ui.chartSamples.textContent = `${history ? history.sample_count || 0 : 0} pt`;
+
+    if (!pts.length) {
+      ui.chartArea.setAttribute('d', ''); ui.chartLine.setAttribute('d', '');
+      ui.chartLastDot.setAttribute('opacity', '0'); ui.chartLastHalo.setAttribute('opacity', '0');
+      ui.chartPeakDot.setAttribute('opacity', '0');
+      state.gpuChartPts = [];
+      return;
+    }
+
+    const mapped = pts.map((s, i) => ({
+      x: pts.length === 1 ? PAD_L + iw : PAD_L + (i / (pts.length - 1)) * iw,
+      y: PAD_T + (1 - Math.max(0, Math.min(100, Number(s.pct || 0))) / 100) * ih,
+      sample: s,
+    }));
+    state.gpuChartPts = mapped;
+
+    const lineD = mapped.map((m, i) => `${i === 0 ? 'M' : 'L'}${m.x.toFixed(1)},${m.y.toFixed(1)}`).join(' ');
+    const baseY = (PAD_T + ih).toFixed(1);
+    ui.chartLine.setAttribute('d', lineD);
+    ui.chartArea.setAttribute('d', `${lineD} L${mapped[mapped.length - 1].x.toFixed(1)},${baseY} L${mapped[0].x.toFixed(1)},${baseY} Z`);
+
+    const last = mapped[mapped.length - 1];
+    ui.chartLastDot.setAttribute('cx', last.x); ui.chartLastDot.setAttribute('cy', last.y); ui.chartLastDot.setAttribute('opacity', '1');
+    ui.chartLastHalo.setAttribute('cx', last.x); ui.chartLastHalo.setAttribute('cy', last.y); ui.chartLastHalo.setAttribute('opacity', '0.22');
+
+    let peakM = mapped[0];
+    for (const m of mapped) if (m.sample.pct > peakM.sample.pct) peakM = m;
+    ui.chartPeakDot.setAttribute('cx', peakM.x); ui.chartPeakDot.setAttribute('cy', peakM.y);
+    ui.chartPeakDot.setAttribute('opacity', mapped.length > 2 ? '0.9' : '0');
+  }
+
+  function filterTree(nodes, pred) {
+    const out = [];
+    for (const n of nodes) {
+      const kids = filterTree(n.children || [], pred);
+      if (pred(n) || kids.length > 0) {
+        out.push({ node: n, children: kids, forceOpen: kids.length > 0 && state._isFiltering });
+      }
+    }
+    return out;
+  }
+
+  function findNodeByPid(nodes, pid) {
+    for (const n of nodes) {
+      if (n.pid === pid) return n;
+      const f = findNodeByPid(n.children || [], pid);
+      if (f) return f;
+    }
+    return null;
+  }
+
+  function renderGpuProcTree(gpu, procs) {
+    const totalMib = Math.max(1, Number(gpu.total_mib || 0));
+    const q = state.gpuSearch.trim().toLowerCase();
+    const api = state.gpuApiFilter;
+    state._isFiltering = q.length > 0 || api !== 'ALL';
+
+    const pred = (n) => {
+      const apiOk = api === 'ALL' || String(n.api_type || '').toLowerCase() === api.toLowerCase();
+      const textOk = !q || String(n.name || '').toLowerCase().includes(q) || String(n.pid).includes(q) ||
+        String(n.cmdline || '').toLowerCase().includes(q) || String(n.exe || '').toLowerCase().includes(q);
+      return apiOk && textOk;
+    };
+
+    const sorter = (a, b) => {
+      const na = a.node, nb = b.node;
+      if (state.gpuSortBy === 'name') return na.name.localeCompare(nb.name);
+      if (state.gpuSortBy === 'pid') return na.pid - nb.pid;
+      if (state.gpuSortBy === 'util') return (nb.tree_gpu_util - na.tree_gpu_util) || (nb.tree_dedicated_mib - na.tree_dedicated_mib);
+      return (nb.tree_dedicated_mib - na.tree_dedicated_mib) || (nb.tree_gpu_util - na.tree_gpu_util);
+    };
+
+    const rows = [];
+    function walk(entries, depth) {
+      for (const e of [...entries].sort(sorter)) {
+        const open = e.forceOpen || state.gpuExpanded.has(e.node.pid);
+        rows.push({ node: e.node, depth, hasKids: e.children.length > 0, isOpen: open });
+        if (e.children.length > 0 && open) walk(e.children, depth + 1);
+      }
+    }
+    walk(filterTree(procs, pred), 0);
+
+    const sig = rows.map(r => `${r.node.pid}:${r.depth}:${r.isOpen ? 1 : 0}:${r.node.tree_dedicated_mib}:${r.node.tree_shared_mib}:${r.node.tree_gpu_util}:${r.node.api_type}:${r.node.pid === state.gpuSelectedPid ? 1 : 0}`).join('|') +
+      `::${q}::${api}::${state.gpuSortBy}`;
+    if (sig === state.lastGpuProcSig) return;
+    state.lastGpuProcSig = sig;
+
+    ui.procList.innerHTML = '';
+    if (!rows.length) {
+      ui.procList.appendChild(el('div', 'empty-state', procs.length ? 'Nessun processo corrisponde ai filtri.' : 'Nessun processo attivo rilevato sulla GPU.'));
+      return;
+    }
+
+    for (const { node, depth, hasKids, isOpen } of rows) {
+      const row = el('div', `proc-row${depth > 0 ? ' child' : ''}${node.pid === state.gpuSelectedPid ? ' selected' : ''}`);
+      if (depth > 0) {
+        row.style.paddingLeft = `${10 + depth * 22}px`;
+        row.style.setProperty('--guide-left', `${depth * 22 - 4}px`);
+      }
+
+      const nameCell = el('div', 'proc-name-cell');
+      if (hasKids) {
+        const chev = el('button', 'chev-btn', isOpen ? '▾' : '▸');
+        chev.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (state.gpuExpanded.has(node.pid)) state.gpuExpanded.delete(node.pid);
+          else state.gpuExpanded.add(node.pid);
+          state.lastGpuProcSig = '';
+          renderGpuProcTree(gpu, procs);
+        });
+        nameCell.appendChild(chev);
+      } else {
+        nameCell.appendChild(el('span', 'chev-spacer'));
+      }
+      const sq = el('span', 'dot-sq'); sq.style.background = node.color; nameCell.appendChild(sq);
+      const txt = el('span', 'proc-name-txt', node.name);
+      txt.title = `${node.name} — ${node.exe || node.cmdline || ''}`;
+      if (node.descendant_count > 0) txt.appendChild(el('span', 'proc-sub-cnt', `(${node.descendant_count} figli)`));
+      if (node.protected) txt.appendChild(el('span', 'shield-tag', ' [protetto]'));
+      nameCell.appendChild(txt);
+      row.appendChild(nameCell);
+
+      row.appendChild(el('div', 'mono muted-txt', String(node.pid)));
+      const apiCell = el('div'); apiCell.appendChild(el('span', `type-badge ${apiClass(node.api_type)}`, node.api_type)); row.appendChild(apiCell);
+
+      const barCell = el('div', 'bar-cell');
+      const barBg = el('div', 'mini-bar-bg');
+      const barFill = el('div', 'mini-bar-fill');
+      barFill.style.width = `${Math.max(node.tree_dedicated_mib > 0 ? 2 : 0, Math.min(100, (node.tree_dedicated_mib / totalMib) * 100))}%`;
+      barFill.style.background = node.color;
+      barBg.appendChild(barFill); barCell.appendChild(barBg);
+      barCell.appendChild(el('span', 'mono vram-val', fmtShortMem(node.tree_dedicated_mib)));
+      row.appendChild(barCell);
+
+      row.appendChild(el('div', 'mono muted-txt', fmtShortMem(node.tree_shared_mib)));
+      const uv = Number(node.tree_gpu_util || 0);
+      row.appendChild(el('div', 'mono', uv >= 0.5 ? `${Math.round(uv)}%` : '—'));
+
+      const acts = el('div', 'act-group');
+      const kb = el('button', 'act-btn', 'Chiudi');
+      kb.disabled = Boolean(node.protected);
+      kb.addEventListener('click', (ev) => { ev.stopPropagation(); openKillModal(node, false, 'gpu'); });
+      acts.appendChild(kb);
+      if (node.descendant_count > 0) {
+        const tb = el('button', 'act-btn tree', 'Albero');
+        tb.disabled = Boolean(node.protected);
+        tb.addEventListener('click', (ev) => { ev.stopPropagation(); openKillModal(node, true, 'gpu'); });
+        acts.appendChild(tb);
+      }
+      row.appendChild(acts);
+
+      row.addEventListener('click', () => {
+        state.gpuSelectedPid = node.pid;
+        renderLegend(procs);
+        renderGpuProcTree(gpu, procs);
+        renderGpuDetail(procs);
+      });
+      ui.procList.appendChild(row);
+    }
+  }
+
+  function renderGpuDetail(procs) {
+    const node = state.gpuSelectedPid != null ? findNodeByPid(procs, state.gpuSelectedPid) : (procs[0] || null);
+    if (node) state.gpuSelectedPid = node.pid;
+    const sig = node ? `${node.pid}:${node.self_dedicated_mib}:${node.tree_dedicated_mib}:${node.ram_mib}:${node.descendant_count}` : 'none';
+    if (sig === state.lastGpuDetailSig) return;
+    state.lastGpuDetailSig = sig;
+    ui.detailStrip.innerHTML = '';
+    if (!node) {
+      const m = el('div', 'detail-main');
+      m.appendChild(el('div', 'detail-k', 'Dettaglio processo'));
+      m.appendChild(el('div', 'detail-path muted-txt', 'Nessun processo GPU attivo'));
+      ui.detailStrip.appendChild(m);
+      return;
+    }
+    const main = el('div', 'detail-main');
+    main.appendChild(el('div', 'detail-k', `Selezionato · ${node.name} (PID ${node.pid} · PPID ${node.ppid})`));
+    const pEl = el('div', 'detail-path', node.exe || 'Percorso non accessibile'); pEl.title = node.exe || ''; main.appendChild(pEl);
+    const cEl = el('div', 'detail-cmd', node.cmdline || ''); cEl.title = node.cmdline || ''; main.appendChild(cEl);
+    ui.detailStrip.appendChild(main);
+
+    const c2 = el('div');
+    c2.appendChild(el('div', 'detail-k', 'Utente / Avvio / RAM'));
+    c2.appendChild(el('div', 'detail-v', `${node.user || 'N/D'} · ${node.started || 'N/D'} · ${Math.round(node.ram_mib || 0)} MB`));
+    ui.detailStrip.appendChild(c2);
+
+    const c3 = el('div');
+    const eng = Object.entries(node.engines || {}).map(([k, v]) => `${k} ${Math.round(v)}%`).join(' · ');
+    c3.appendChild(el('div', 'detail-k', eng ? `Motori (${eng})` : 'VRAM Propria / Albero'));
+    const mv = el('div', 'detail-v', node.descendant_count > 0 ? `${fmtMib(node.self_dedicated_mib)} / ${fmtMib(node.tree_dedicated_mib)}` : fmtMib(node.self_dedicated_mib));
+    mv.style.color = node.color; c3.appendChild(mv); ui.detailStrip.appendChild(c3);
+
+    const ab = el('div', 'act-group');
+    const btn = el('button', node.descendant_count > 0 ? 'act-btn tree' : 'act-btn', node.descendant_count > 0 ? `Termina Albero (${node.descendant_count + 1})` : 'Termina PID');
+    btn.disabled = Boolean(node.protected);
+    btn.addEventListener('click', () => openKillModal(node, node.descendant_count > 0, 'gpu'));
+    ab.appendChild(btn); ui.detailStrip.appendChild(ab);
+  }
+
+  function renderGpuTab(data) {
+    if (!data) return;
+    state.gpuData = data;
+    const gpu = data.gpu || {};
+    const cfg = data.config || {};
+    const procs = data.processes || [];
+    const th = Number(cfg.alert_threshold_pct || 90);
+    const pct = Number(gpu.pct || 0);
+
+    const isCrit = pct >= th;
+    const isWarn = !isCrit && pct >= Math.max(65, th - 15);
+    ui.appShell.classList.toggle('critical', isCrit);
+    ui.appShell.classList.toggle('warning', isWarn);
+
+    ui.pressureLabel.textContent = isCrit ? 'CRITICO' : (isWarn ? 'ELEVATO' : 'NOMINALE');
+    ui.pressureLabel.className = `pressure-tag ${isCrit ? 'crit' : (isWarn ? 'warn' : 'ok')}`;
+
+    const accent = isCrit ? '#ff3d71' : (isWarn ? '#ffb800' : '#00f0ff');
+    ui.gaugeOuterRing.setAttribute('stroke', isCrit ? 'rgba(255,61,113,0.34)' : (isWarn ? 'rgba(255,184,0,0.3)' : 'rgba(0,240,255,0.22)'));
+
+    updateQuickBadges(data.quick, data.is_admin);
+    syncTrayControls(cfg, data.quick?.cpu_temp_c);
+    const pdhOk = gpu.pdh_status === 'ok';
+    const nvmlOk = gpu.nvml_status === 'ok';
+    ui.statusBadge.textContent = nvmlOk && pdhOk ? 'NVML + PDH OK' : (!nvmlOk ? 'NVML degradato' : 'PDH degradato');
+    ui.statusBadge.className = `chip-badge ${nvmlOk && pdhOk ? 'ok' : 'warn'}`;
+
+    if (document.activeElement !== ui.thresholdSelect) ui.thresholdSelect.value = String(th);
+    const alertsOn = cfg.alerts_enabled !== false;
+    ui.bellBtn.classList.toggle('muted', !alertsOn);
+
+    ui.gpuNameTitle.textContent = gpu.name || 'Andamento Utilizzo VRAM';
+    ui.statGpuUtil.textContent = `${gpu.gpu_util ?? '--'}%`;
+    ui.statTemp.textContent = `${gpu.temp_c ?? '--'}°C`;
+    ui.statTemp.style.color = (gpu.temp_c || 0) >= 82 ? '#ff3d71' : ((gpu.temp_c || 0) >= 72 ? '#ffb800' : '#38bdf8');
+    ui.statPower.textContent = `${Math.round(gpu.power_w || 0)} W`;
+    ui.statPowerLim.textContent = gpu.power_limit_w ? `cap ${Math.round(gpu.power_limit_w)} W` : 'cap N/D';
+    ui.statFan.textContent = gpu.fan_pct != null ? `${gpu.fan_pct}%` : 'N/D';
+    ui.statPstate.textContent = gpu.pstate || 'N/D';
+    ui.statClocks.textContent = `Core ${gpu.clock_graphics_mhz || '--'} MHz · Mem ${gpu.clock_mem_mhz || '--'} MHz`;
+    ui.statDriver.textContent = `DRV ${gpu.driver || '--'}`;
+
+    const stats = data.stats || {};
+    ui.procCountTag.textContent = `${stats.root_count || procs.length} radici · ${stats.total_proc_count || 0} totali`;
+    ui.chartMeta.textContent = `Campionamento 1s · Driver ${gpu.driver || 'N/D'} · ${pdhOk ? 'NVML + Windows WDDM PDH' : 'Solo NVML'}`;
+
+    if (!state.gpuAutoExpanded && procs.length) {
+      state.gpuAutoExpanded = true;
+      for (const p of procs) { if ((p.children || []).length > 0) { state.gpuExpanded.add(p.pid); break; } }
+    }
+
+    renderGauge(gpu, procs);
+    renderLegend(procs);
+    renderGpuChart(data.history, th, accent);
+    renderGpuProcTree(gpu, procs);
+    renderGpuDetail(procs);
+  }
+
+  /* ══════════════════════════════════════════════
+     TAB 2: CPU & RAM
+  ══════════════════════════════════════════════ */
+  function renderCores(perCore) {
+    const list = Array.isArray(perCore) ? perCore : [];
+    while (ui.coresGrid.children.length > list.length) ui.coresGrid.removeChild(ui.coresGrid.lastChild);
+    while (ui.coresGrid.children.length < list.length) {
+      const i = ui.coresGrid.children.length;
+      const cell = el('div', 'core-cell');
+      cell.appendChild(el('div', 'core-fill'));
+      cell.appendChild(el('span', 'core-idx', String(i)));
+      ui.coresGrid.appendChild(cell);
+    }
+    list.forEach((val, idx) => {
+      const pct = Math.max(0, Math.min(100, Number(val || 0)));
+      const cell = ui.coresGrid.children[idx];
+      cell.title = `Thread ${idx}: ${pct.toFixed(0)}%`;
+      const fill = cell.firstChild;
+      fill.style.height = `${Math.max(pct > 1 ? 6 : 0, pct)}%`;
+      fill.style.background = pct >= 85 ? '#ff3d71' : (pct >= 55 ? '#ffb800' : '#00f0ff');
+    });
+  }
+
+  function renderSysChart(history) {
+    syncSysChartSize();
+    updateAxisLabelText('sAx', state.sysWindowSec);
+    const iw = sysChartW - PAD_L - PAD_R;
+    const ih = sysChartH - PAD_T - PAD_B;
+    const pts = (history && history.points) || [];
+
+    ui.sysCpuPeak.textContent = pts.length ? `${Number(history.cpu_peak || 0).toFixed(1)}%` : '--%';
+    ui.sysRamAvg.textContent = pts.length ? `${Number(history.ram_avg || 0).toFixed(1)}%` : '--%';
+    ui.sysChartSamples.textContent = `${history ? history.sample_count || 0 : 0} pt`;
+
+    if (!pts.length) {
+      ui.cpuChartArea.setAttribute('d', ''); ui.cpuChartLine.setAttribute('d', '');
+      ui.ramChartArea.setAttribute('d', ''); ui.ramChartLine.setAttribute('d', '');
+      ui.cpuLastDot.setAttribute('opacity', '0'); ui.ramLastDot.setAttribute('opacity', '0');
+      state.sysChartPts = [];
+      return;
+    }
+
+    const mapped = pts.map((s, i) => ({
+      x: pts.length === 1 ? PAD_L + iw : PAD_L + (i / (pts.length - 1)) * iw,
+      yCpu: PAD_T + (1 - Math.max(0, Math.min(100, Number(s.cpu_pct || 0))) / 100) * ih,
+      yRam: PAD_T + (1 - Math.max(0, Math.min(100, Number(s.ram_pct || 0))) / 100) * ih,
+      sample: s,
+    }));
+    state.sysChartPts = mapped;
+    const baseY = (PAD_T + ih).toFixed(1);
+
+    const cpuLine = mapped.map((m, i) => `${i === 0 ? 'M' : 'L'}${m.x.toFixed(1)},${m.yCpu.toFixed(1)}`).join(' ');
+    const ramLine = mapped.map((m, i) => `${i === 0 ? 'M' : 'L'}${m.x.toFixed(1)},${m.yRam.toFixed(1)}`).join(' ');
+
+    ui.cpuChartLine.setAttribute('d', cpuLine);
+    ui.cpuChartArea.setAttribute('d', `${cpuLine} L${mapped[mapped.length - 1].x.toFixed(1)},${baseY} L${mapped[0].x.toFixed(1)},${baseY} Z`);
+    ui.ramChartLine.setAttribute('d', ramLine);
+    ui.ramChartArea.setAttribute('d', `${ramLine} L${mapped[mapped.length - 1].x.toFixed(1)},${baseY} L${mapped[0].x.toFixed(1)},${baseY} Z`);
+
+    const last = mapped[mapped.length - 1];
+    ui.cpuLastDot.setAttribute('cx', last.x); ui.cpuLastDot.setAttribute('cy', last.yCpu); ui.cpuLastDot.setAttribute('opacity', '1');
+    ui.ramLastDot.setAttribute('cx', last.x); ui.ramLastDot.setAttribute('cy', last.yRam); ui.ramLastDot.setAttribute('opacity', '1');
+  }
+
+  function renderSysProcTree(sys, procs) {
+    const totalRamMib = Math.max(1, Number(sys.ram_total_mib || 0));
+    const q = state.sysSearch.trim().toLowerCase();
+    const flt = state.sysFilter;
+    state._isFiltering = q.length > 0 || flt !== 'ALL';
+
+    const pred = (n) => {
+      const fOk =
+        flt === 'ALL' ||
+        (flt === 'CPU' && Number(n.tree_cpu_pct || 0) >= 0.5) ||
+        (flt === 'RAM' && Number(n.tree_ram_mib || 0) >= 100) ||
+        (flt === 'PROT' && Boolean(n.protected));
+      const tOk = !q ||
+        String(n.name || '').toLowerCase().includes(q) ||
+        String(n.pid).includes(q) ||
+        String(n.user || '').toLowerCase().includes(q) ||
+        String(n.cmdline || '').toLowerCase().includes(q);
+      return fOk && tOk;
+    };
+
+    const sorter = (a, b) => {
+      const na = a.node, nb = b.node;
+      if (state.sysSortBy === 'name') return na.name.localeCompare(nb.name);
+      if (state.sysSortBy === 'pid') return na.pid - nb.pid;
+      if (state.sysSortBy === 'cpu') return (nb.tree_cpu_pct - na.tree_cpu_pct) || (nb.tree_ram_mib - na.tree_ram_mib);
+      return (nb.tree_ram_mib - na.tree_ram_mib) || (nb.tree_cpu_pct - na.tree_cpu_pct);
+    };
+
+    const rows = [];
+    function walk(entries, depth) {
+      for (const e of [...entries].sort(sorter)) {
+        const open = e.forceOpen || state.sysExpanded.has(e.node.pid);
+        rows.push({ node: e.node, depth, hasKids: e.children.length > 0, isOpen: open });
+        if (e.children.length > 0 && open) walk(e.children, depth + 1);
+      }
+    }
+    walk(filterTree(procs, pred), 0);
+
+    // Keep DOM responsive if hundreds of processes exist (cap rendered rows softly to top 160 unless searching)
+    const displayRows = (!q && rows.length > 160) ? rows.slice(0, 160) : rows;
+    const sig = displayRows.map(r => `${r.node.pid}:${r.depth}:${r.isOpen ? 1 : 0}:${Math.round(r.node.tree_ram_mib)}:${r.node.tree_cpu_pct}:${r.node.pid === state.sysSelectedPid ? 1 : 0}`).join('|') +
+      `::${q}::${flt}::${state.sysSortBy}`;
+    if (sig === state.lastSysProcSig) return;
+    state.lastSysProcSig = sig;
+
+    ui.sysProcList.innerHTML = '';
+    if (!displayRows.length) {
+      ui.sysProcList.appendChild(el('div', 'empty-state', procs.length ? 'Nessun processo corrisponde ai filtri.' : 'Raccolta processi in corso...'));
+      return;
+    }
+
+    for (const { node, depth, hasKids, isOpen } of displayRows) {
+      const row = el('div', `sys-proc-row${depth > 0 ? ' child' : ''}${node.pid === state.sysSelectedPid ? ' selected' : ''}`);
+      if (depth > 0) {
+        row.style.paddingLeft = `${10 + depth * 22}px`;
+        row.style.setProperty('--guide-left', `${depth * 22 - 4}px`);
+      }
+
+      const nc = el('div', 'proc-name-cell');
+      if (hasKids) {
+        const chev = el('button', 'chev-btn', isOpen ? '▾' : '▸');
+        chev.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (state.sysExpanded.has(node.pid)) state.sysExpanded.delete(node.pid);
+          else state.sysExpanded.add(node.pid);
+          state.lastSysProcSig = '';
+          renderSysProcTree(sys, procs);
+        });
+        nc.appendChild(chev);
+      } else {
+        nc.appendChild(el('span', 'chev-spacer'));
+      }
+      const sq = el('span', 'dot-sq'); sq.style.background = node.color; nc.appendChild(sq);
+      const txt = el('span', 'proc-name-txt', node.name);
+      txt.title = `${node.name} — ${node.exe || node.cmdline || ''}`;
+      if (node.descendant_count > 0) txt.appendChild(el('span', 'proc-sub-cnt', `(${node.descendant_count} figli)`));
+      if (node.protected) txt.appendChild(el('span', 'shield-tag', ' [protetto]'));
+      nc.appendChild(txt);
+      row.appendChild(nc);
+
+      row.appendChild(el('div', 'mono muted-txt', String(node.pid)));
+      row.appendChild(el('div', 'mono muted-txt', String(node.threads || '—')));
+
+      const bc = el('div', 'bar-cell');
+      const bg = el('div', 'mini-bar-bg');
+      const fill = el('div', 'mini-bar-fill');
+      fill.style.width = `${Math.max(node.tree_ram_mib > 0 ? 2 : 0, Math.min(100, (node.tree_ram_mib / totalRamMib) * 100))}%`;
+      fill.style.background = node.protected ? '#64748b' : '#a855f7';
+      bg.appendChild(fill); bc.appendChild(bg);
+      bc.appendChild(el('span', 'mono vram-val', fmtShortMem(node.tree_ram_mib)));
+      row.appendChild(bc);
+
+      const cpuEl = el('div', 'mono', node.tree_cpu_pct >= 0.1 ? `${node.tree_cpu_pct.toFixed(1)}%` : '0.0%');
+      if (node.tree_cpu_pct >= 20) cpuEl.style.color = '#ff85a5';
+      else if (node.tree_cpu_pct >= 5) cpuEl.style.color = '#67e8f9';
+      row.appendChild(cpuEl);
+
+      const uEl = el('div', 'mono muted-txt ellipsis', node.user || 'N/D');
+      uEl.title = node.user || '';
+      row.appendChild(uEl);
+
+      const acts = el('div', 'act-group');
+      const kb = el('button', 'act-btn', 'Chiudi');
+      kb.disabled = Boolean(node.protected);
+      kb.addEventListener('click', (ev) => { ev.stopPropagation(); openKillModal(node, false, 'sys'); });
+      acts.appendChild(kb);
+      if (node.descendant_count > 0) {
+        const tb = el('button', 'act-btn tree', 'Albero');
+        tb.disabled = Boolean(node.protected);
+        tb.addEventListener('click', (ev) => { ev.stopPropagation(); openKillModal(node, true, 'sys'); });
+        acts.appendChild(tb);
+      }
+      row.appendChild(acts);
+
+      row.addEventListener('click', () => {
+        state.sysSelectedPid = node.pid;
+        renderSysProcTree(sys, procs);
+        renderSysDetail(procs);
+      });
+      ui.sysProcList.appendChild(row);
+    }
+  }
+
+  function renderSysDetail(procs) {
+    const node = state.sysSelectedPid != null ? findNodeByPid(procs, state.sysSelectedPid) : (procs[0] || null);
+    if (node) state.sysSelectedPid = node.pid;
+    const sig = node ? `${node.pid}:${Math.round(node.tree_ram_mib)}:${node.tree_cpu_pct}:${node.descendant_count}` : 'none';
+    if (sig === state.lastSysDetailSig) return;
+    state.lastSysDetailSig = sig;
+    ui.sysDetailStrip.innerHTML = '';
+    if (!node) {
+      const m = el('div', 'detail-main');
+      m.appendChild(el('div', 'detail-k', 'Dettaglio processo'));
+      m.appendChild(el('div', 'detail-path muted-txt', 'Nessun processo selezionato'));
+      ui.sysDetailStrip.appendChild(m);
+      return;
+    }
+
+    const main = el('div', 'detail-main');
+    main.appendChild(el('div', 'detail-k', `Selezionato · ${node.name} (PID ${node.pid} · PPID ${node.ppid})`));
+    const pEl = el('div', 'detail-path', node.exe || 'Percorso non accessibile'); pEl.title = node.exe || ''; main.appendChild(pEl);
+    const cEl = el('div', 'detail-cmd', node.cmdline || ''); cEl.title = node.cmdline || ''; main.appendChild(cEl);
+    ui.sysDetailStrip.appendChild(main);
+
+    const c2 = el('div');
+    c2.appendChild(el('div', 'detail-k', 'Utente / Avvio / Thread'));
+    c2.appendChild(el('div', 'detail-v', `${node.user || 'N/D'} · ${node.started || 'N/D'} · ${node.threads || 0} thr`));
+    ui.sysDetailStrip.appendChild(c2);
+
+    const c3 = el('div');
+    c3.appendChild(el('div', 'detail-k', 'RAM / CPU (Propria / Albero)'));
+    const mv = el('div', 'detail-v', node.descendant_count > 0
+      ? `${fmtShortMem(node.self_ram_mib)}/${fmtShortMem(node.tree_ram_mib)} · ${node.tree_cpu_pct.toFixed(1)}%`
+      : `${fmtMib(node.self_ram_mib)} · ${node.self_cpu_pct.toFixed(1)}%`);
+    mv.style.color = '#d8b4fe'; c3.appendChild(mv); ui.sysDetailStrip.appendChild(c3);
+
+    const ab = el('div', 'act-group');
+    const btn = el('button', node.descendant_count > 0 ? 'act-btn tree' : 'act-btn', node.descendant_count > 0 ? `Termina Albero (${node.descendant_count + 1})` : 'Termina PID');
+    btn.disabled = Boolean(node.protected);
+    btn.addEventListener('click', () => openKillModal(node, node.descendant_count > 0, 'sys'));
+    ab.appendChild(btn); ui.sysDetailStrip.appendChild(ab);
+  }
+
+  function renderSysTab(data) {
+    if (!data) return;
+    state.sysData = data;
+    const s = data.system || {};
+    const procs = data.processes || [];
+    updateQuickBadges(data.quick, data.is_admin);
+    if (data.config) syncTrayControls(data.config, s.cpu_temp_c);
+
+    const circ = 2 * Math.PI * 54;
+    const cpuPct = Math.max(0, Math.min(100, Number(s.cpu_pct || 0)));
+    const ramPct = Math.max(0, Math.min(100, Number(s.ram_pct || 0)));
+    ui.cpuArc.setAttribute('stroke-dasharray', `${(cpuPct / 100) * circ} ${circ}`);
+    ui.cpuArc.setAttribute('stroke', cpuPct >= 85 ? '#ff3d71' : (cpuPct >= 65 ? '#ffb800' : '#00f0ff'));
+    ui.ramArc.setAttribute('stroke-dasharray', `${(ramPct / 100) * circ} ${circ}`);
+    ui.ramArc.setAttribute('stroke', ramPct >= 90 ? '#ff3d71' : (ramPct >= 75 ? '#ffb800' : '#a855f7'));
+
+    ui.cpuPctVal.textContent = `${Math.round(cpuPct)}%`;
+    ui.cpuClockCenter.textContent = fmtGhz(s.cpu_clock_mhz);
+    ui.ramPctVal.textContent = `${Math.round(ramPct)}%`;
+    ui.ramSpeedCenter.textContent = s.ram_speed_mhz ? `${s.ram_speed_mhz} MT/s` : 'RAM';
+
+    ui.sysCpuCoresTag.textContent = `${s.cpu_cores || '--'}C / ${s.cpu_threads || '--'}T`;
+    ui.sysCpuName.textContent = s.cpu_name || 'CPU & RAM in Tempo Reale';
+    ui.statCpuClock.textContent = fmtGhz(s.cpu_clock_mhz);
+    const tempTxt = s.cpu_temp_c != null ? ` · ${Math.round(s.cpu_temp_c)}°C` : '';
+    ui.statCpuBase.textContent = s.cpu_base_mhz ? `base ${fmtGhz(s.cpu_base_mhz)}${tempTxt}` : `base --${tempTxt}`;
+    ui.statRamUsed.textContent = s.ram_total_mib ? fmtGb1(s.ram_used_mib) : '-- GB';
+    ui.statRamFree.textContent = s.ram_total_mib ? `libera ${fmtGb1(s.ram_avail_mib)} / ${fmtGb1(s.ram_total_mib)}` : 'libera --';
+    ui.statRamClock.textContent = s.ram_speed_mhz ? `${s.ram_speed_mhz} MT/s` : 'N/D';
+    ui.statRamDimms.textContent = s.ram_dimm_summary || '--';
+    ui.statSwap.textContent = s.swap_total_mib ? `${fmtGb1(s.swap_used_mib)} / ${fmtGb1(s.swap_total_mib)}` : 'N/D';
+    ui.statUptime.textContent = fmtUptime(s.uptime_sec);
+    ui.sysProcTotalTag.textContent = `${s.process_count || 0} proc`;
+
+    const stats = data.stats || {};
+    ui.sysProcCountTag.textContent = `${stats.root_count || procs.length} radici · ${stats.total_proc_count || 0} totali`;
+
+    renderCores(s.cpu_per_core);
+    renderSysChart(data.history);
+    renderSysProcTree(s, procs);
+    renderSysDetail(procs);
+  }
+
+  /* ══════════════════════════════════════════════
+     TAB 3: STARTUP PROGRAMS
+  ══════════════════════════════════════════════ */
+  function sourceBadgeClass(src) {
+    if (src === 'HKCU') return 't-hkcu';
+    if (src === 'HKLM' || src === 'HKLM32') return 't-hklm';
+    return 't-folder';
+  }
+
+  function renderStartupDetail(items) {
+    const item = items.find(i => i.id === state.stSelectedId) || items[0] || null;
+    if (item) state.stSelectedId = item.id;
+    ui.stDetailStrip.innerHTML = '';
+    if (!item) {
+      const m = el('div', 'detail-main');
+      m.appendChild(el('div', 'detail-k', 'Dettaglio avvio'));
+      m.appendChild(el('div', 'detail-path muted-txt', 'Nessuna voce selezionata'));
+      ui.stDetailStrip.appendChild(m);
+      return;
+    }
+
+    const main = el('div', 'detail-main');
+    main.appendChild(el('div', 'detail-k', `${item.name} · ${item.source}`));
+    const p = el('div', 'detail-path', item.location); p.title = item.location; main.appendChild(p);
+    const c = el('div', 'detail-cmd', item.command); c.title = item.command; main.appendChild(c);
+    ui.stDetailStrip.appendChild(main);
+
+    const c2 = el('div');
+    c2.appendChild(el('div', 'detail-k', 'Stato'));
+    c2.appendChild(el('div', 'detail-v', item.enabled ? 'Attivo' : (item.disabled_at ? `Disatt. (${item.disabled_at})` : 'Disabilitato')));
+    ui.stDetailStrip.appendChild(c2);
+
+    const c3 = el('div');
+    c3.appendChild(el('div', 'detail-k', 'Privilegi'));
+    c3.appendChild(el('div', 'detail-v', item.requires_admin ? 'Richiede Admin' : 'Utente'));
+    ui.stDetailStrip.appendChild(c3);
+
+    const ab = el('div', 'act-group');
+    const btn = el('button', item.enabled ? 'act-btn tree' : 'act-btn safe', item.enabled ? 'Disattiva' : 'Attiva');
+    btn.addEventListener('click', () => handleToggleStartup(item));
+    ab.appendChild(btn);
+    ui.stDetailStrip.appendChild(ab);
+  }
+
+  function renderStartupTab(data) {
+    if (!data) return;
+    state.stData = data;
+    const items = data.items || [];
+    const st = data.stats || {};
+    ui.stTotal.textContent = String(st.total ?? items.length);
+    ui.stEnabled.textContent = String(st.enabled ?? 0);
+    ui.stDisabled.textContent = String(st.disabled ?? 0);
+    ui.stRegistry.textContent = String(st.registry ?? 0);
+    ui.stFolder.textContent = String(st.folder ?? 0);
+    ui.tabBadgeStartup.textContent = `${st.enabled ?? 0}/${st.total ?? items.length}`;
+    updateQuickBadges(null, data.is_admin);
+    if (data.config) syncTrayControls(data.config);
+
+    const q = state.stSearch.trim().toLowerCase();
+    const flt = state.stFilter;
+    let filtered = items.filter((item) => {
+      const fOk =
+        flt === 'ALL' ||
+        (flt === 'ENABLED' && item.enabled) ||
+        (flt === 'DISABLED' && !item.enabled) ||
+        (flt === 'REGISTRY' && item.source_kind === 'registry') ||
+        (flt === 'FOLDER' && item.source_kind === 'folder');
+      const tOk = !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.command.toLowerCase().includes(q) ||
+        item.source.toLowerCase().includes(q) ||
+        item.location.toLowerCase().includes(q);
+      return fOk && tOk;
+    });
+
+    filtered.sort((a, b) => {
+      if (state.stSortBy === 'name') return a.name.localeCompare(b.name);
+      if (state.stSortBy === 'source') return a.source.localeCompare(b.source) || a.name.localeCompare(b.name);
+      return (a.enabled === b.enabled ? 0 : (a.enabled ? -1 : 1)) || a.name.localeCompare(b.name);
+    });
+
+    ui.stList.innerHTML = '';
+    if (!filtered.length) {
+      ui.stList.appendChild(el('div', 'empty-state', 'Nessun programma di avvio corrisponde ai filtri.'));
+      renderStartupDetail([]);
+      return;
+    }
+
+    for (const item of filtered) {
+      const row = el('div', `st-row${item.enabled ? '' : ' disabled'}${item.id === state.stSelectedId ? ' selected' : ''}`);
+      const nameCell = el('div', 'proc-name-cell');
+      const sq = el('span', 'dot-sq'); sq.style.background = item.enabled ? '#00ff9c' : '#64748b'; nameCell.appendChild(sq);
+      const txt = el('span', 'proc-name-txt', item.name);
+      txt.title = item.name;
+      if (item.file_exists === false) txt.appendChild(el('span', 'warn-tag', 'file mancante'));
+      if (item.requires_admin) txt.appendChild(el('span', 'warn-tag', 'Admin'));
+      nameCell.appendChild(txt);
+      row.appendChild(nameCell);
+
+      const sCell = el('div'); sCell.appendChild(el('span', `type-badge ${sourceBadgeClass(item.source)}`, item.source)); row.appendChild(sCell);
+
+      const cmdCell = el('div', 'mono muted-txt ellipsis', item.command);
+      cmdCell.title = item.command;
+      row.appendChild(cmdCell);
+
+      row.appendChild(el('div', `st-status-pill ${item.enabled ? 'on' : 'off'}`, item.enabled ? 'Attivo' : 'Disabilitato'));
+
+      const swWrap = el('div', 'act-group');
+      const sw = el('button', `switch${item.enabled ? ' on' : ''}`);
+      sw.title = item.enabled ? `Disattiva ${item.name} all'avvio` : `Attiva ${item.name} all'avvio`;
+      sw.setAttribute('aria-label', sw.title);
+      sw.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        handleToggleStartup(item);
+      });
+      swWrap.appendChild(sw);
+      row.appendChild(swWrap);
+
+      row.addEventListener('click', () => {
+        state.stSelectedId = item.id;
+        renderStartupTab(state.stData);
+      });
+      ui.stList.appendChild(row);
+    }
+
+    renderStartupDetail(filtered);
+  }
+
+  async function handleToggleStartup(item) {
+    if (!window.pywebview?.api) return;
+    const nextEnabled = !item.enabled;
+    try {
+      const res = await window.pywebview.api.toggle_startup_item(item.id, nextEnabled);
+      showToast(res.message || 'Aggiornato', res.ok ? 'success' : 'error');
+      if (res.items) {
+        renderStartupTab({ items: res.items, stats: res.stats, is_admin: state.stData?.is_admin });
+      }
+    } catch (err) {
+      showToast(`Errore: ${err}`, 'error');
+    }
+  }
+
+  /* ══════════════════════════════════════════════
+     SHARED KILL MODAL & POLLING
+  ══════════════════════════════════════════════ */
+  function flattenSubtree(node, depth = 0) {
+    const out = [{ node, depth }];
+    for (const c of (node.children || [])) out.push(...flattenSubtree(c, depth + 1));
+    return out;
+  }
+
+  function openKillModal(node, isTree, source) {
+    if (!node || node.protected) return;
+    state.pendingKill = { node, isTree, source };
+    const entries = isTree ? flattenSubtree(node, 0) : [{ node, depth: 0 }];
+    const isGpu = source === 'gpu';
+    const estMib = isGpu
+      ? (isTree ? node.tree_dedicated_mib : node.self_dedicated_mib)
+      : (isTree ? node.tree_ram_mib : node.self_ram_mib);
+    const metric = isGpu ? 'VRAM' : 'RAM';
+
+    ui.modalTitle.textContent = isTree
+      ? `Terminare l'albero di ${node.name}?`
+      : `Terminare ${node.name} (PID ${node.pid})?`;
+    ui.modalDesc.textContent = isTree
+      ? `Verranno terminati bottom-up (prima i figli, poi il padre) ${entries.length} processi, liberando circa ${fmtGb(estMib)} di ${metric}.`
+      : `Verrà terminato solo il processo PID ${node.pid} (${metric} stimata: ${fmtMib(estMib)}).`;
+
+    ui.modalList.innerHTML = '';
+    for (const e of entries) {
+      const mib = isGpu ? e.node.self_dedicated_mib : e.node.self_ram_mib;
+      const prefix = e.depth === 0 ? '● ' : `${'  '.repeat(e.depth)}└ `;
+      ui.modalList.appendChild(el('div', '', `${prefix}${e.node.name} (PID ${e.node.pid}) — ${fmtMib(mib)}${e.node.protected ? ' [PROTETTO]' : ''}`));
+    }
+
+    if (isTree && node.tree_has_protected) {
+      ui.modalWarn.hidden = false;
+      ui.modalWarn.textContent = 'Attenzione: uno o più processi figli sono protetti dal sistema e verranno saltati.';
+    } else {
+      ui.modalWarn.hidden = true;
+    }
+
+    ui.forceKillCheck.checked = false;
+    ui.confirmModal.hidden = false;
+  }
+
+  function closeKillModal() {
+    ui.confirmModal.hidden = true;
+    state.pendingKill = null;
+  }
+
+  async function executeKill() {
+    const req = state.pendingKill;
+    if (!req || !window.pywebview?.api) return;
+    const force = ui.forceKillCheck.checked;
+    const isGpu = req.source === 'gpu';
+    const estMib = isGpu
+      ? (req.isTree ? req.node.tree_dedicated_mib : req.node.self_dedicated_mib)
+      : (req.isTree ? req.node.tree_ram_mib : req.node.self_ram_mib);
+    ui.modalConfirmBtn.disabled = true;
+    try {
+      const res = req.isTree
+        ? await window.pywebview.api.terminate_process_tree(req.node.pid, force, estMib)
+        : await window.pywebview.api.terminate_pid(req.node.pid, force, estMib);
+      closeKillModal();
+      showToast(res.message || 'Operazione completata', res.ok ? 'success' : 'error');
+      await pollActiveTab();
+    } catch (err) {
+      showToast(`Errore: ${err}`, 'error');
+    } finally {
+      ui.modalConfirmBtn.disabled = false;
+    }
+  }
+
+  async function fetchGpu() {
+    if (!window.pywebview?.api) return;
+    const data = await window.pywebview.api.get_state(state.gpuWindowSec);
+    renderGpuTab(data);
+  }
+
+  async function fetchSys() {
+    if (!window.pywebview?.api) return;
+    const data = await window.pywebview.api.get_system_state(state.sysWindowSec);
+    renderSysTab(data);
+  }
+
+  async function fetchStartup() {
+    if (!window.pywebview?.api) return;
+    const data = await window.pywebview.api.get_startup_items();
+    renderStartupTab(data);
+  }
+
+  async function pollActiveTab() {
+    if (!window.pywebview?.api) return;
+    try {
+      if (state.activeTab === 'gpu') await fetchGpu();
+      else if (state.activeTab === 'sys') await fetchSys();
+    } catch (err) {
+      console.error('poll failed', err);
+    }
+  }
+
+  async function switchTab(tab) {
+    if (!['gpu', 'sys', 'startup'].includes(tab)) return;
+    state.activeTab = tab;
+    document.querySelectorAll('.hud-tab').forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    ui.tabGpu.classList.toggle('active', tab === 'gpu');
+    ui.tabSys.classList.toggle('active', tab === 'sys');
+    ui.tabStartup.classList.toggle('active', tab === 'startup');
+    ui.exportWrap.style.display = tab === 'gpu' ? '' : 'none';
+
+    if (tab !== 'gpu') {
+      ui.appShell.classList.remove('critical', 'warning');
+    }
+
+    if (window.pywebview?.api) {
+      await window.pywebview.api.set_active_tab(tab);
+      if (tab === 'gpu') await fetchGpu();
+      else if (tab === 'sys') await fetchSys();
+      else await fetchStartup();
+    }
+  }
+
+  function collectExpandable(nodes, out) {
+    for (const n of nodes) {
+      if ((n.children || []).length > 0) {
+        out.add(n.pid);
+        collectExpandable(n.children, out);
+      }
+    }
+  }
+
+  function bindEvents() {
+    // Tabs
+    document.querySelectorAll('.hud-tab').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Chart time windows
+    document.querySelectorAll('.pill-group').forEach((grp) => {
+      const kind = grp.dataset.group;
+      grp.querySelectorAll('.pill-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          grp.querySelectorAll('.pill-opt').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const win = Number(btn.dataset.win || 60);
+          if (kind === 'gpu') { state.gpuWindowSec = win; fetchGpu(); }
+          else { state.sysWindowSec = win; fetchSys(); }
+        });
+      });
+    });
+
+    // GPU filters
+    ui.searchInput.addEventListener('input', () => {
+      state.gpuSearch = ui.searchInput.value;
+      ui.clearSearchBtn.hidden = !state.gpuSearch;
+      state.lastGpuProcSig = '';
+      if (state.gpuData) renderGpuProcTree(state.gpuData.gpu, state.gpuData.processes);
+    });
+    ui.clearSearchBtn.addEventListener('click', () => {
+      ui.searchInput.value = ''; state.gpuSearch = ''; ui.clearSearchBtn.hidden = true; state.lastGpuProcSig = '';
+      if (state.gpuData) renderGpuProcTree(state.gpuData.gpu, state.gpuData.processes);
+      ui.searchInput.focus();
+    });
+    ui.filterChips.addEventListener('click', (e) => {
+      const b = e.target.closest('.filter-chip'); if (!b) return;
+      ui.filterChips.querySelectorAll('.filter-chip').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); state.gpuApiFilter = b.dataset.api || 'ALL'; state.lastGpuProcSig = '';
+      if (state.gpuData) renderGpuProcTree(state.gpuData.gpu, state.gpuData.processes);
+    });
+    ui.sortSelect.addEventListener('change', () => {
+      state.gpuSortBy = ui.sortSelect.value; state.lastGpuProcSig = '';
+      if (state.gpuData) renderGpuProcTree(state.gpuData.gpu, state.gpuData.processes);
+    });
+    ui.expandAllBtn.addEventListener('click', () => {
+      if (state.gpuData) collectExpandable(state.gpuData.processes || [], state.gpuExpanded);
+      state.lastGpuProcSig = ''; if (state.gpuData) renderGpuProcTree(state.gpuData.gpu, state.gpuData.processes);
+    });
+    ui.collapseAllBtn.addEventListener('click', () => {
+      state.gpuExpanded.clear(); state.lastGpuProcSig = '';
+      if (state.gpuData) renderGpuProcTree(state.gpuData.gpu, state.gpuData.processes);
+    });
+
+    // Sys filters
+    ui.sysSearchInput.addEventListener('input', () => {
+      state.sysSearch = ui.sysSearchInput.value;
+      ui.sysClearSearchBtn.hidden = !state.sysSearch;
+      state.lastSysProcSig = '';
+      if (state.sysData) renderSysProcTree(state.sysData.system, state.sysData.processes);
+    });
+    ui.sysClearSearchBtn.addEventListener('click', () => {
+      ui.sysSearchInput.value = ''; state.sysSearch = ''; ui.sysClearSearchBtn.hidden = true; state.lastSysProcSig = '';
+      if (state.sysData) renderSysProcTree(state.sysData.system, state.sysData.processes);
+      ui.sysSearchInput.focus();
+    });
+    ui.sysFilterChips.addEventListener('click', (e) => {
+      const b = e.target.closest('.filter-chip'); if (!b) return;
+      ui.sysFilterChips.querySelectorAll('.filter-chip').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); state.sysFilter = b.dataset.filter || 'ALL'; state.lastSysProcSig = '';
+      if (state.sysData) renderSysProcTree(state.sysData.system, state.sysData.processes);
+    });
+    ui.sysSortSelect.addEventListener('change', () => {
+      state.sysSortBy = ui.sysSortSelect.value; state.lastSysProcSig = '';
+      if (state.sysData) renderSysProcTree(state.sysData.system, state.sysData.processes);
+    });
+    ui.sysExpandAllBtn.addEventListener('click', () => {
+      if (state.sysData) collectExpandable(state.sysData.processes || [], state.sysExpanded);
+      state.lastSysProcSig = ''; if (state.sysData) renderSysProcTree(state.sysData.system, state.sysData.processes);
+    });
+    ui.sysCollapseAllBtn.addEventListener('click', () => {
+      state.sysExpanded.clear(); state.lastSysProcSig = '';
+      if (state.sysData) renderSysProcTree(state.sysData.system, state.sysData.processes);
+    });
+
+    // Startup filters
+    ui.stSearchInput.addEventListener('input', () => {
+      state.stSearch = ui.stSearchInput.value;
+      ui.stClearSearchBtn.hidden = !state.stSearch;
+      if (state.stData) renderStartupTab(state.stData);
+    });
+    ui.stClearSearchBtn.addEventListener('click', () => {
+      ui.stSearchInput.value = ''; state.stSearch = ''; ui.stClearSearchBtn.hidden = true;
+      if (state.stData) renderStartupTab(state.stData);
+      ui.stSearchInput.focus();
+    });
+    ui.stFilterChips.addEventListener('click', (e) => {
+      const b = e.target.closest('.filter-chip'); if (!b) return;
+      ui.stFilterChips.querySelectorAll('.filter-chip').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); state.stFilter = b.dataset.filter || 'ALL';
+      if (state.stData) renderStartupTab(state.stData);
+    });
+    ui.stSortSelect.addEventListener('change', () => {
+      state.stSortBy = ui.stSortSelect.value;
+      if (state.stData) renderStartupTab(state.stData);
+    });
+
+    // Alert controls
+    ui.thresholdSelect.addEventListener('change', async () => {
+      const val = Number(ui.thresholdSelect.value || 90);
+      if (window.pywebview?.api) {
+        await window.pywebview.api.set_config({ alert_threshold_pct: val });
+        showToast(`Soglia alert VRAM impostata a ${val}%`, 'info');
+        if (state.activeTab === 'gpu') fetchGpu();
+      }
+    });
+    ui.bellBtn.addEventListener('click', async () => {
+      const on = state.gpuData?.config?.alerts_enabled !== false;
+      if (window.pywebview?.api) {
+        await window.pywebview.api.set_config({ alerts_enabled: !on });
+        showToast(!on ? 'Notifiche soglia attivate' : 'Notifiche soglia silenziate', 'info');
+        if (state.activeTab === 'gpu') fetchGpu();
+      }
+    });
+
+    // Refresh
+    ui.refreshBtn.addEventListener('click', async () => {
+      if (!window.pywebview?.api) return;
+      if (state.activeTab === 'gpu') renderGpuTab(await window.pywebview.api.refresh_now(state.gpuWindowSec));
+      else if (state.activeTab === 'sys') renderSysTab(await window.pywebview.api.refresh_system_now(state.sysWindowSec));
+      else { await fetchStartup(); showToast('Elenco programmi di avvio aggiornato', 'info'); }
+    });
+
+    // Tray metrics dropdown
+    ui.trayBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ui.exportMenu.hidden = true;
+      ui.trayMenu.hidden = !ui.trayMenu.hidden;
+    });
+    ui.trayMenu.querySelectorAll('input[data-tray-metric]').forEach((chk) => {
+      chk.addEventListener('change', async () => {
+        if (!window.pywebview?.api) return;
+        const key = chk.dataset.trayMetric;
+        const updated = await window.pywebview.api.set_config({ tray_metrics: { [key]: chk.checked } });
+        syncTrayControls(updated);
+      });
+    });
+    ui.trayMenu.querySelectorAll('.unit-pill').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!window.pywebview?.api) return;
+        const updated = await window.pywebview.api.set_config({ vram_tray_unit: btn.dataset.vramUnit });
+        syncTrayControls(updated);
+      });
+    });
+
+    // Export
+    ui.exportBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ui.trayMenu.hidden = true;
+      ui.exportMenu.hidden = !ui.exportMenu.hidden;
+    });
+    ui.exportMenu.addEventListener('click', async (e) => {
+      const b = e.target.closest('button[data-fmt]'); if (!b) return;
+      ui.exportMenu.hidden = true;
+      if (!window.pywebview?.api) return;
+      const res = await window.pywebview.api.export_snapshot(b.dataset.fmt, state.gpuWindowSec);
+      if (!res.cancelled) showToast(res.message || 'Esportazione completata', res.ok ? 'success' : 'error');
+    });
+    document.addEventListener('click', (e) => {
+      if (!ui.exportMenu.hidden && !e.target.closest('.export-wrap')) ui.exportMenu.hidden = true;
+      if (!ui.trayMenu.hidden && !e.target.closest('#trayWrap')) ui.trayMenu.hidden = true;
+    });
+
+    // GPU chart hover
+    ui.chartWrap.addEventListener('mousemove', (e) => {
+      const pts = state.gpuChartPts; if (!pts.length) return;
+      const rect = ui.chartSvg.getBoundingClientRect();
+      const relX = ((e.clientX - rect.left) / rect.width) * gpuChartW;
+      let best = pts[0], dist = Infinity;
+      for (const m of pts) { const d = Math.abs(m.x - relX); if (d < dist) { dist = d; best = m; } }
+      ui.chartHoverLine.setAttribute('x1', best.x); ui.chartHoverLine.setAttribute('x2', best.x);
+      ui.chartHoverLine.setAttribute('y1', PAD_T); ui.chartHoverLine.setAttribute('y2', gpuChartH - PAD_B);
+      ui.chartHoverLine.setAttribute('opacity', '1');
+      ui.chartHoverDot.setAttribute('cx', best.x); ui.chartHoverDot.setAttribute('cy', best.y); ui.chartHoverDot.setAttribute('opacity', '1');
+      const s = best.sample;
+      ui.chartTooltip.hidden = false;
+      ui.chartTooltip.innerHTML =
+        `<div><strong>${s.pct}%</strong> · ${fmtGb(s.used_mib)}</div>` +
+        `<div class="muted-txt">${new Date(s.ts * 1000).toLocaleTimeString('it-IT')} · GPU ${s.gpu_util}% · ${s.temp_c}°C · ${Math.round(s.power_w)}W</div>`;
+      const lx = (best.x / gpuChartW) * rect.width;
+      const tw = ui.chartTooltip.offsetWidth || 170;
+      ui.chartTooltip.style.left = `${Math.max(8, Math.min(rect.width - tw - 8, lx > rect.width * 0.65 ? lx - tw - 12 : lx + 12))}px`;
+    });
+    ui.chartWrap.addEventListener('mouseleave', () => {
+      ui.chartHoverLine.setAttribute('opacity', '0'); ui.chartHoverDot.setAttribute('opacity', '0'); ui.chartTooltip.hidden = true;
+    });
+
+    // CPU/RAM chart hover
+    ui.sysChartWrap.addEventListener('mousemove', (e) => {
+      const pts = state.sysChartPts; if (!pts.length) return;
+      const rect = ui.sysChartSvg.getBoundingClientRect();
+      const relX = ((e.clientX - rect.left) / rect.width) * sysChartW;
+      let best = pts[0], dist = Infinity;
+      for (const m of pts) { const d = Math.abs(m.x - relX); if (d < dist) { dist = d; best = m; } }
+      ui.sysHoverLine.setAttribute('x1', best.x); ui.sysHoverLine.setAttribute('x2', best.x);
+      ui.sysHoverLine.setAttribute('y1', PAD_T); ui.sysHoverLine.setAttribute('y2', sysChartH - PAD_B);
+      ui.sysHoverLine.setAttribute('opacity', '1');
+      ui.sysHoverCpuDot.setAttribute('cx', best.x); ui.sysHoverCpuDot.setAttribute('cy', best.yCpu); ui.sysHoverCpuDot.setAttribute('opacity', '1');
+      ui.sysHoverRamDot.setAttribute('cx', best.x); ui.sysHoverRamDot.setAttribute('cy', best.yRam); ui.sysHoverRamDot.setAttribute('opacity', '1');
+      const s = best.sample;
+      ui.sysChartTooltip.hidden = false;
+      ui.sysChartTooltip.innerHTML =
+        `<div style="color:#67e8f9">CPU <strong>${s.cpu_pct}%</strong> · ${fmtGhz(s.cpu_clock_mhz)}</div>` +
+        `<div style="color:#d8b4fe">RAM <strong>${s.ram_pct}%</strong> · ${fmtGb1(s.ram_used_mib)}</div>` +
+        `<div class="muted-txt">${new Date(s.ts * 1000).toLocaleTimeString('it-IT')}</div>`;
+      const lx = (best.x / sysChartW) * rect.width;
+      const tw = ui.sysChartTooltip.offsetWidth || 180;
+      ui.sysChartTooltip.style.left = `${Math.max(8, Math.min(rect.width - tw - 8, lx > rect.width * 0.65 ? lx - tw - 12 : lx + 12))}px`;
+    });
+    ui.sysChartWrap.addEventListener('mouseleave', () => {
+      ui.sysHoverLine.setAttribute('opacity', '0'); ui.sysHoverCpuDot.setAttribute('opacity', '0'); ui.sysHoverRamDot.setAttribute('opacity', '0'); ui.sysChartTooltip.hidden = true;
+    });
+
+    // Modal & shortcuts
+    ui.modalCloseBtn.addEventListener('click', closeKillModal);
+    ui.modalCancelBtn.addEventListener('click', closeKillModal);
+    ui.modalConfirmBtn.addEventListener('click', executeKill);
+    ui.confirmModal.addEventListener('click', (e) => { if (e.target === ui.confirmModal) closeKillModal(); });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!ui.confirmModal.hidden) closeKillModal();
+        if (!ui.exportMenu.hidden) ui.exportMenu.hidden = true;
+        if (!ui.trayMenu.hidden) ui.trayMenu.hidden = true;
+      }
+      if (e.altKey && e.key === '1') switchTab('gpu');
+      if (e.altKey && e.key === '2') switchTab('sys');
+      if (e.altKey && e.key === '3') switchTab('startup');
+    });
+  }
+
+  function startBridge() {
+    syncGpuChartSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (state.activeTab === 'gpu' && state.gpuData) {
+          const th = Number(state.gpuData.config?.alert_threshold_pct || 90);
+          const pct = Number(state.gpuData.gpu?.pct || 0);
+          renderGpuChart(state.gpuData.history, th, pct >= th ? '#ff3d71' : (pct >= Math.max(65, th - 15) ? '#ffb800' : '#00f0ff'));
+        }
+      }).observe(ui.chartWrap);
+      new ResizeObserver(() => {
+        if (state.activeTab === 'sys' && state.sysData) renderSysChart(state.sysData.history);
+      }).observe(ui.sysChartWrap);
+    }
+    bindEvents();
+
+    const begin = () => {
+      pollActiveTab();
+      // Pre-load startup count badge quietly once
+      window.pywebview.api.get_startup_items().then((d) => {
+        if (d?.stats) ui.tabBadgeStartup.textContent = `${d.stats.enabled}/${d.stats.total}`;
+      }).catch(() => {});
+      if (!state.pollTimer) state.pollTimer = setInterval(pollActiveTab, 1000);
+    };
+
+    if (window.pywebview?.api) begin();
+    else {
+      window.addEventListener('pywebviewready', begin, { once: true });
+      setTimeout(() => {
+        if (!window.pywebview?.api) {
+          ui.statusBadge.textContent = 'Bridge offline';
+          ui.statusBadge.className = 'chip-badge warn';
+          ui.procList.innerHTML = '';
+          ui.procList.appendChild(el('div', 'empty-state', 'Apri VRAM Pulse tramite launch.vbs o python main.py.'));
+        }
+      }, 1600);
+    }
+  }
+
+  startBridge();
+})();
