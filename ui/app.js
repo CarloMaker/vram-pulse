@@ -132,6 +132,19 @@
     stSortSelect: $('stSortSelect'),
     stList: $('stList'),
     stDetailStrip: $('stDetailStrip'),
+    stAddBtn: $('stAddBtn'),
+    stAddSelfBtn: $('stAddSelfBtn'),
+    addStartupModal: $('addStartupModal'),
+    addStCloseBtn: $('addStCloseBtn'),
+    addStCancelBtn: $('addStCancelBtn'),
+    addStConfirmBtn: $('addStConfirmBtn'),
+    addStBrowseBtn: $('addStBrowseBtn'),
+    addStSelfFillBtn: $('addStSelfFillBtn'),
+    addStName: $('addStName'),
+    addStPath: $('addStPath'),
+    addStArgs: $('addStArgs'),
+    addStScope: $('addStScope'),
+    addStPreview: $('addStPreview'),
     // Modal & toast
     confirmModal: $('confirmModal'),
     modalTitle: $('modalTitle'),
@@ -995,6 +1008,9 @@
     const btn = el('button', item.enabled ? 'act-btn tree' : 'act-btn safe', item.enabled ? 'Disattiva' : 'Attiva');
     btn.addEventListener('click', () => handleToggleStartup(item));
     ab.appendChild(btn);
+    const delBtn = el('button', 'act-btn', 'Rimuovi');
+    delBtn.addEventListener('click', () => openRemoveStartupModal(item));
+    ab.appendChild(delBtn);
     ui.stDetailStrip.appendChild(ab);
   }
 
@@ -1070,6 +1086,14 @@
         handleToggleStartup(item);
       });
       swWrap.appendChild(sw);
+      const rmBtn = el('button', 'icon-trash', '✕');
+      rmBtn.title = `Rimuovi ${item.name} dall'avvio automatico`;
+      rmBtn.setAttribute('aria-label', rmBtn.title);
+      rmBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openRemoveStartupModal(item);
+      });
+      swWrap.appendChild(rmBtn);
       row.appendChild(swWrap);
 
       row.addEventListener('click', () => {
@@ -1089,11 +1113,87 @@
       const res = await window.pywebview.api.toggle_startup_item(item.id, nextEnabled);
       showToast(res.message || 'Aggiornato', res.ok ? 'success' : 'error');
       if (res.items) {
-        renderStartupTab({ items: res.items, stats: res.stats, is_admin: state.stData?.is_admin });
+        renderStartupTab({ items: res.items, stats: res.stats, config: state.config, is_admin: state.stData?.is_admin });
       }
     } catch (err) {
       showToast(`Errore: ${err}`, 'error');
     }
+  }
+
+  function updateAddStartupPreview() {
+    const rawPath = ui.addStPath.value.trim().replace(/^"|"$/g, '');
+    const args = ui.addStArgs.value.trim();
+    if (!rawPath) {
+      ui.addStPreview.textContent = 'Anteprima comando: —';
+      return;
+    }
+    const isVbs = rawPath.toLowerCase().endsWith('.vbs');
+    const cmd = `${isVbs ? 'wscript.exe ' : ''}"${rawPath}"${args ? ' ' + args : ''}`;
+    ui.addStPreview.textContent = `Anteprima: ${cmd}`;
+  }
+
+  async function openAddStartupModal(prefillSelf = false) {
+    ui.addStName.value = '';
+    ui.addStPath.value = '';
+    ui.addStArgs.value = '';
+    ui.addStScope.value = 'user';
+    if (prefillSelf && window.pywebview?.api) {
+      try {
+        const info = await window.pywebview.api.get_self_launch_info();
+        ui.addStName.value = info.name || 'VRAM Pulse';
+        ui.addStPath.value = info.path || '';
+        ui.addStArgs.value = info.args || '';
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    updateAddStartupPreview();
+    ui.addStartupModal.hidden = false;
+    ui.addStName.focus();
+  }
+
+  function closeAddStartupModal() {
+    ui.addStartupModal.hidden = true;
+  }
+
+  async function submitAddStartup() {
+    if (!window.pywebview?.api) return;
+    const name = ui.addStName.value.trim();
+    const path = ui.addStPath.value.trim();
+    const args = ui.addStArgs.value.trim();
+    const scope = ui.addStScope.value;
+    ui.addStConfirmBtn.disabled = true;
+    try {
+      const res = await window.pywebview.api.add_startup_item(name, path, args, scope);
+      showToast(res.message || 'Operazione completata', res.ok ? 'success' : 'error');
+      if (res.items) {
+        if (res.created_id) state.stSelectedId = res.created_id;
+        renderStartupTab({ items: res.items, stats: res.stats, config: state.config, is_admin: state.stData?.is_admin });
+      }
+      if (res.ok) closeAddStartupModal();
+    } catch (err) {
+      showToast(`Errore: ${err}`, 'error');
+    } finally {
+      ui.addStConfirmBtn.disabled = false;
+    }
+  }
+
+  function openRemoveStartupModal(item) {
+    if (!item) return;
+    state.pendingKill = { mode: 'remove_startup', item };
+    ui.modalTitle.textContent = `Rimuovere ${item.name} dall'avvio?`;
+    ui.modalDesc.textContent = item.source_kind === 'folder'
+      ? `Il file nella cartella di avvio (${item.source}) verrà eliminato definitivamente.`
+      : `La voce verrà eliminata dal registro (${item.location}). Se preferisci solo sospenderla temporaneamente, usa l'interruttore Attivo/Disabilitato.`;
+    ui.modalList.innerHTML = '';
+    ui.modalList.appendChild(el('div', '', `● ${item.name} — ${item.command}`));
+    ui.modalWarn.hidden = !item.requires_admin;
+    if (item.requires_admin) {
+      ui.modalWarn.textContent = 'Questa voce è di sistema: potrebbe richiedere privilegi Amministratore.';
+    }
+    ui.forceKillCheck.parentElement.style.display = 'none';
+    ui.modalConfirmBtn.textContent = 'Rimuovi';
+    ui.confirmModal.hidden = false;
   }
 
   /* ══════════════════════════════════════════════
@@ -1136,25 +1236,38 @@
       ui.modalWarn.hidden = true;
     }
 
+    ui.forceKillCheck.parentElement.style.display = '';
+    ui.modalConfirmBtn.textContent = 'Termina';
     ui.forceKillCheck.checked = false;
     ui.confirmModal.hidden = false;
   }
 
   function closeKillModal() {
     ui.confirmModal.hidden = true;
+    ui.forceKillCheck.parentElement.style.display = '';
+    ui.modalConfirmBtn.textContent = 'Termina';
     state.pendingKill = null;
   }
 
   async function executeKill() {
     const req = state.pendingKill;
     if (!req || !window.pywebview?.api) return;
-    const force = ui.forceKillCheck.checked;
-    const isGpu = req.source === 'gpu';
-    const estMib = isGpu
-      ? (req.isTree ? req.node.tree_dedicated_mib : req.node.self_dedicated_mib)
-      : (req.isTree ? req.node.tree_ram_mib : req.node.self_ram_mib);
     ui.modalConfirmBtn.disabled = true;
     try {
+      if (req.mode === 'remove_startup') {
+        const res = await window.pywebview.api.remove_startup_item(req.item.id);
+        closeKillModal();
+        showToast(res.message || 'Operazione completata', res.ok ? 'success' : 'error');
+        if (res.items) {
+          renderStartupTab({ items: res.items, stats: res.stats, config: state.config, is_admin: state.stData?.is_admin });
+        }
+        return;
+      }
+      const force = ui.forceKillCheck.checked;
+      const isGpu = req.source === 'gpu';
+      const estMib = isGpu
+        ? (req.isTree ? req.node.tree_dedicated_mib : req.node.self_dedicated_mib)
+        : (req.isTree ? req.node.tree_ram_mib : req.node.self_ram_mib);
       const res = req.isTree
         ? await window.pywebview.api.terminate_process_tree(req.node.pid, force, estMib)
         : await window.pywebview.api.terminate_pid(req.node.pid, force, estMib);
@@ -1333,6 +1446,33 @@
       state.stSortBy = ui.stSortSelect.value;
       if (state.stData) renderStartupTab(state.stData);
     });
+    ui.stAddBtn.addEventListener('click', () => openAddStartupModal(false));
+    ui.stAddSelfBtn.addEventListener('click', () => openAddStartupModal(true));
+    ui.addStCloseBtn.addEventListener('click', closeAddStartupModal);
+    ui.addStCancelBtn.addEventListener('click', closeAddStartupModal);
+    ui.addStConfirmBtn.addEventListener('click', submitAddStartup);
+    ui.addStartupModal.addEventListener('click', (e) => { if (e.target === ui.addStartupModal) closeAddStartupModal(); });
+    ui.addStPath.addEventListener('input', updateAddStartupPreview);
+    ui.addStArgs.addEventListener('input', updateAddStartupPreview);
+    ui.addStBrowseBtn.addEventListener('click', async () => {
+      if (!window.pywebview?.api) return;
+      const res = await window.pywebview.api.pick_startup_file();
+      if (res?.ok && res.path) {
+        ui.addStPath.value = res.path;
+        if (!ui.addStName.value.trim() && res.suggested_name) {
+          ui.addStName.value = res.suggested_name;
+        }
+        updateAddStartupPreview();
+      }
+    });
+    ui.addStSelfFillBtn.addEventListener('click', async () => {
+      if (!window.pywebview?.api) return;
+      const info = await window.pywebview.api.get_self_launch_info();
+      ui.addStName.value = info.name || 'VRAM Pulse';
+      ui.addStPath.value = info.path || '';
+      ui.addStArgs.value = info.args || '';
+      updateAddStartupPreview();
+    });
 
     // Alert controls
     ui.thresholdSelect.addEventListener('change', async () => {
@@ -1459,6 +1599,7 @@
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!ui.confirmModal.hidden) closeKillModal();
+        if (!ui.addStartupModal.hidden) closeAddStartupModal();
         if (!ui.exportMenu.hidden) ui.exportMenu.hidden = true;
         if (!ui.trayMenu.hidden) ui.trayMenu.hidden = true;
       }

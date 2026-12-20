@@ -33,19 +33,21 @@ def draw_icon(size: int = 512) -> Image.Image:
     d.arc(ring_box, start=82, end=170, fill=(0, 255, 156, 255), width=ring_w)
     d.arc(ring_box, start=182, end=235, fill=(168, 85, 247, 255), width=ring_w)
 
-    # Inner pulsing telemetry core + stylized pulse wave
+    # Inner pulsing telemetry core drawn on a separate layer for true RGBA compositing
+    overlay = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
     cx = cy = size // 2
     pulse_r = int(size * 0.13)
-    d.ellipse(
+    od.ellipse(
         (cx - pulse_r, cy - pulse_r, cx + pulse_r, cy + pulse_r),
-        fill=(0, 240, 255, 48),
+        fill=(0, 240, 255, 58),
         outline=(0, 240, 255, 255),
         width=max(2, int(size * 0.018)),
     )
     core_r = int(size * 0.055)
-    d.ellipse((cx - core_r, cy - core_r, cx + core_r, cy + core_r), fill=(0, 255, 156, 255))
+    od.ellipse((cx - core_r, cy - core_r, cx + core_r, cy + core_r), fill=(0, 255, 156, 255))
 
-    return img
+    return Image.alpha_composite(img, overlay)
 
 
 def main() -> int:

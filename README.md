@@ -4,7 +4,7 @@ Dashboard desktop Windows ad alto impatto visivo (**Cyber-HUD Neon**) organizzat
 
 1. **GPU / VRAM** (`Alt+1`): VRAM usata/libera, anello segmentato per processo, metriche NVML (util, temp, ventola, watt, clock, P-state, driver), grafico `1m/5m/15m`, albero processi WDDM/PDH con dettaglio e chiusura singola/albero, filtri API, export JSON/CSV.
 2. **CPU & RAM** (`Alt+2`): utilizzo CPU e **clock boost live** via Windows PDH (`% Processor Performance × base`), matrice carico per thread, RAM usata/libera, **velocità/clock RAM e layout DIMM** (`Win32_PhysicalMemory`), grafico doppia serie `1m/5m/15m`, albero completo processi con RAM (RSS), CPU %, thread e chiusura sicura singola/albero.
-3. **Avvio** (`Alt+3`): elenco completo dei programmi di avvio da Registro (`HKCU`, `HKLM`, `HKLM32`) e cartelle Avvio (Utente / Sistema), con toggle attiva/disattiva basato sulle chiavi ufficiali **`StartupApproved`** (100% reversibile e sincronizzato con Gestione attività di Windows).
+3. **Avvio** (`Alt+3`): elenco completo dei programmi di avvio da Registro (`HKCU`, `HKLM`, `HKLM32`) e cartelle Avvio (Utente / Sistema), con toggle attiva/disattiva basato sulle chiavi ufficiali **`StartupApproved`** (100% reversibile e sincronizzato con Gestione attività di Windows), **aggiunta di nuovi programmi** (con sfoglia nativo, argomenti opzionali e preset 1-click *Avvia VRAM Pulse*) e **rimozione con conferma**.
 
 ## Avvio e Build
 

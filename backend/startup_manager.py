@@ -145,6 +145,45 @@ def _read_approved_map(hive_name: str, subkey: str) -> dict[str, bytes]:
     return out
 
 
+def validate_startup_name(name: str) -> str:
+    """Validate a Windows Run registry value name."""
+    cleaned = str(name or "").strip()
+    if not cleaned:
+        raise ValueError("Inserisci un nome per la voce di avvio.")
+    if len(cleaned) > 120:
+        raise ValueError("Il nome è troppo lungo (max 120 caratteri).")
+    if any(ch in cleaned for ch in ("\\", "/", "\x00", "\r", "\n")):
+        raise ValueError("Il nome non può contenere barre (\\ o /) o caratteri di controllo.")
+    return cleaned
+
+
+def build_startup_command(exe_path: str, args: str = "") -> str:
+    """Format an executable/script path and optional args into a safe Windows Run command."""
+    raw = str(exe_path or "").strip()
+    if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
+        raw = raw[1:-1].strip()
+    if not raw:
+        raise ValueError("Seleziona un file eseguibile o script valido.")
+    ext = os.path.splitext(raw)[1].lower()
+    quoted = f'"{raw}"'
+    cmd = f"wscript.exe {quoted}" if ext == ".vbs" else quoted
+    extra = str(args or "").strip()
+    if extra:
+        cmd = f"{cmd} {extra}"
+    return cmd
+
+
+def _stats_for_items(items: list[dict[str, Any]]) -> dict[str, int]:
+    enabled_cnt = sum(1 for i in items if i["enabled"])
+    return {
+        "total": len(items),
+        "enabled": enabled_cnt,
+        "disabled": len(items) - enabled_cnt,
+        "registry": sum(1 for i in items if i["source_kind"] == "registry"),
+        "folder": sum(1 for i in items if i["source_kind"] == "folder"),
+    }
+
+
 def list_startup_items(is_admin: bool = False) -> list[dict[str, Any]]:
     """Enumerate all Windows Run registry and Startup folder entries with StartupApproved state."""
     items: list[dict[str, Any]] = []
@@ -178,8 +217,10 @@ def list_startup_items(is_admin: bool = False) -> list[dict[str, Any]]:
                             "file_exists": file_exists,
                             "_meta": {
                                 "hive": hive_name,
+                                "run_key": run_key,
                                 "approved_key": approved_key,
                                 "value_name": name,
+                                "source_kind": "registry",
                             },
                         }
                     )
@@ -214,6 +255,8 @@ def list_startup_items(is_admin: bool = False) -> list[dict[str, Any]]:
                             "hive": hive_name,
                             "approved_key": approved_key,
                             "value_name": entry.name,
+                            "source_kind": "folder",
+                            "file_path": str(entry),
                         },
                     }
                 )
@@ -293,4 +336,172 @@ def set_startup_item_enabled(item_id: str, enabled: bool, is_admin: bool = False
                 else f"Errore registro per {target['name']}: {exc}"
             ),
             "items": public_startup_items(is_admin=is_admin),
+        }
+
+
+def add_startup_item(
+    name: str,
+    exe_path: str,
+    args: str = "",
+    scope: str = "user",
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    """Add a new program to HKCU\\Run (default) or HKLM\\Run and enable it in StartupApproved."""
+    if winreg is None:
+        return {
+            "ok": False,
+            "access_denied": False,
+            "message": "Registro Windows non disponibile",
+            "items": [],
+            "stats": _stats_for_items([]),
+        }
+
+    try:
+        clean_name = validate_startup_name(name)
+        raw_path = str(exe_path or "").strip()
+        if len(raw_path) >= 2 and raw_path[0] == '"' and raw_path[-1] == '"':
+            raw_path = raw_path[1:-1].strip()
+        if not raw_path or not Path(os.path.expandvars(raw_path)).exists():
+            raise ValueError("Il file selezionato non esiste sul disco.")
+        command = build_startup_command(raw_path, args)
+    except ValueError as exc:
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": False,
+            "access_denied": False,
+            "message": str(exc),
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+
+    target_scope = "machine" if str(scope).lower() == "machine" else "user"
+    hive_name = "HKLM" if target_scope == "machine" else "HKCU"
+    hive = _hive_handle(hive_name)
+    run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    approved_key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+
+    try:
+        with winreg.CreateKeyEx(hive, run_key, 0, winreg.KEY_SET_VALUE | winreg.KEY_READ) as key:
+            winreg.SetValueEx(key, clean_name, 0, winreg.REG_SZ, command)
+        with winreg.CreateKeyEx(
+            hive, approved_key, 0, winreg.KEY_SET_VALUE | winreg.KEY_READ
+        ) as key:
+            winreg.SetValueEx(key, clean_name, 0, winreg.REG_BINARY, encode_startup_approved(True))
+        items = public_startup_items(is_admin=is_admin)
+        src_id = "hklm_run" if target_scope == "machine" else "hkcu_run"
+        return {
+            "ok": True,
+            "access_denied": False,
+            "created_id": f"{src_id}::{clean_name}",
+            "message": f"{clean_name} aggiunto all'avvio automatico ({hive_name})",
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+    except PermissionError:
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": False,
+            "access_denied": True,
+            "message": (
+                f"Accesso negato per {hive_name}. "
+                "Riavvia come Amministratore o seleziona 'Utente corrente (HKCU)'."
+            ),
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+    except OSError as exc:
+        denied = getattr(exc, "winerror", None) == 5
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": False,
+            "access_denied": denied,
+            "message": (
+                f"Accesso negato per {hive_name}. Riavvia come Amministratore."
+                if denied
+                else f"Errore registro durante l'aggiunta: {exc}"
+            ),
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+
+
+def remove_startup_item(item_id: str, is_admin: bool = False) -> dict[str, Any]:
+    """Remove a startup entry from Run registry or Startup folder and clean StartupApproved."""
+    if winreg is None:
+        return {
+            "ok": False,
+            "access_denied": False,
+            "message": "Registro Windows non disponibile",
+            "items": [],
+            "stats": _stats_for_items([]),
+        }
+
+    target = None
+    for item in list_startup_items(is_admin=is_admin):
+        if item["id"] == item_id:
+            target = item
+            break
+
+    if target is None:
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": False,
+            "access_denied": False,
+            "message": "Elemento di avvio non trovato",
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+
+    meta = target["_meta"]
+    hive = _hive_handle(meta["hive"])
+
+    try:
+        if meta["source_kind"] == "registry":
+            with winreg.OpenKey(hive, meta["run_key"], 0, winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, meta["value_name"])
+        else:
+            file_path = Path(meta["file_path"])
+            if file_path.exists():
+                file_path.unlink()
+
+        # Best-effort cleanup of StartupApproved entry so no orphan remains
+        try:
+            with winreg.OpenKey(hive, meta["approved_key"], 0, winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, meta["value_name"])
+        except OSError:
+            pass
+
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": True,
+            "access_denied": False,
+            "message": f"{target['name']} rimosso dall'avvio automatico",
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+    except PermissionError:
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": False,
+            "access_denied": True,
+            "message": (
+                f"Accesso negato per rimuovere {target['name']} ({target['source']}). "
+                "Riavvia come Amministratore."
+            ),
+            "items": items,
+            "stats": _stats_for_items(items),
+        }
+    except OSError as exc:
+        denied = getattr(exc, "winerror", None) == 5
+        items = public_startup_items(is_admin=is_admin)
+        return {
+            "ok": False,
+            "access_denied": denied,
+            "message": (
+                f"Accesso negato per rimuovere {target['name']}. Riavvia come Amministratore."
+                if denied
+                else f"Errore durante la rimozione di {target['name']}: {exc}"
+            ),
+            "items": items,
+            "stats": _stats_for_items(items),
         }

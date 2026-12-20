@@ -6,6 +6,7 @@ import ctypes
 import os
 import threading
 import time
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,12 @@ from backend.history import (
     export_snapshot_json,
 )
 from backend.process_tree import build_process_tree, terminate_process, terminate_tree
-from backend.startup_manager import public_startup_items, set_startup_item_enabled
+from backend.startup_manager import (
+    add_startup_item,
+    public_startup_items,
+    remove_startup_item,
+    set_startup_item_enabled,
+)
 from backend.system_monitor import SystemMonitor
 from backend.tray import AlertTracker, TrayManager
 
@@ -48,6 +54,31 @@ def _save_dialog(window: Any, default_filename: str, fmt: str) -> str | None:
             directory=str(Path.home() / "Desktop"),
             save_filename=default_filename,
             file_types=file_types,
+        )
+        if not result:
+            return None
+        if isinstance(result, (list, tuple)):
+            return str(result[0]) if result else None
+        return str(result)
+    except Exception:
+        return None
+
+
+def _open_exe_dialog(window: Any) -> str | None:
+    if window is None:
+        return None
+    try:
+        import webview  # type: ignore
+
+        file_dialog = getattr(webview, "FileDialog", None)
+        open_mode = getattr(file_dialog, "OPEN", None) if file_dialog else getattr(webview, "OPEN_DIALOG", 10)
+        result = window.create_file_dialog(
+            open_mode,
+            allow_multiple=False,
+            file_types=(
+                "Eseguibili e script (*.exe;*.bat;*.cmd;*.vbs;*.lnk)",
+                "Tutti i file (*.*)",
+            ),
         )
         if not result:
             return None
@@ -420,6 +451,39 @@ class JsApi:
             "folder": sum(1 for i in items if i["source_kind"] == "folder"),
         }
         return res
+
+    def pick_startup_file(self) -> dict[str, Any]:
+        selected = _open_exe_dialog(self._ctrl.window)
+        if not selected:
+            return {"ok": False, "cancelled": True, "path": ""}
+        p = Path(selected)
+        return {"ok": True, "cancelled": False, "path": str(p), "suggested_name": p.stem}
+
+    def get_self_launch_info(self) -> dict[str, Any]:
+        if getattr(sys, "frozen", False):
+            return {"name": "VRAM Pulse", "path": str(Path(sys.executable)), "args": ""}
+        root = Path(__file__).resolve().parent.parent
+        vbs = root / "launch.vbs"
+        if vbs.exists():
+            return {"name": "VRAM Pulse", "path": str(vbs), "args": ""}
+        return {"name": "VRAM Pulse", "path": str(root / "main.py"), "args": ""}
+
+    def add_startup_item(
+        self, name: str, exe_path: str, args: str = "", scope: str = "user"
+    ) -> dict[str, Any]:
+        return add_startup_item(
+            name=str(name),
+            exe_path=str(exe_path),
+            args=str(args or ""),
+            scope=str(scope or "user"),
+            is_admin=self._ctrl._is_admin,
+        )
+
+    def remove_startup_item(self, item_id: str) -> dict[str, Any]:
+        return remove_startup_item(
+            item_id=str(item_id),
+            is_admin=self._ctrl._is_admin,
+        )
 
     def terminate_pid(self, pid: int, force: bool = False, estimated_vram_mib: float = 0.0) -> dict[str, Any]:
         res = terminate_process(

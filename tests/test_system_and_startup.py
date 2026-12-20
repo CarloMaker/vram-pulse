@@ -6,9 +6,11 @@ import unittest
 
 from backend.history import SystemHistoryBuffer
 from backend.startup_manager import (
+    build_startup_command,
     decode_startup_approved,
     encode_startup_approved,
     extract_executable_path,
+    validate_startup_name,
 )
 from backend.system_monitor import build_system_process_tree
 
@@ -85,6 +87,24 @@ class SystemAndStartupTests(unittest.TestCase):
             r"C:\Program Files\ClipClip\ClipClip.exe",
         )
         self.assertIsNone(extract_executable_path(""))
+
+    def test_validate_startup_name_and_build_command(self) -> None:
+        self.assertEqual(validate_startup_name("  VRAM Pulse  "), "VRAM Pulse")
+        with self.assertRaises(ValueError):
+            validate_startup_name("   ")
+        with self.assertRaises(ValueError):
+            validate_startup_name(r"Bad\Name")
+
+        self.assertEqual(
+            build_startup_command(r'C:\Program Files\App\app.exe', "--minimized"),
+            r'"C:\Program Files\App\app.exe" --minimized',
+        )
+        self.assertEqual(
+            build_startup_command(r'"G:\Lab\vram-pulse\launch.vbs"'),
+            r'wscript.exe "G:\Lab\vram-pulse\launch.vbs"',
+        )
+        with self.assertRaises(ValueError):
+            build_startup_command("")
 
 
 if __name__ == "__main__":

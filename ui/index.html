@@ -491,6 +491,10 @@
             <h2 class="section-title">Programmi di Avvio Windows</h2>
             <div class="section-meta">Usa le chiavi ufficiali <code>StartupApproved</code>: reversibile al 100% e sincronizzato con Gestione attività</div>
           </div>
+          <div class="proc-quick-btns">
+            <button id="stAddSelfBtn" class="hud-btn small" title="Precompila VRAM Pulse nel modulo di aggiunta">Avvia VRAM Pulse</button>
+            <button id="stAddBtn" class="hud-btn small accent">+ Aggiungi programma</button>
+          </div>
         </div>
 
         <div class="proc-toolbar">
@@ -522,7 +526,7 @@
           <div>Origine</div>
           <div>Comando / Percorso</div>
           <div>Stato</div>
-          <div style="text-align:right">Attivo</div>
+          <div style="text-align:right">Azioni</div>
         </div>
 
         <div id="stList" class="proc-list">
@@ -556,6 +560,46 @@
       <div class="modal-actions">
         <button id="modalCancelBtn" class="hud-btn">Annulla</button>
         <button id="modalConfirmBtn" class="hud-btn danger">Termina</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Startup Program Modal -->
+  <div id="addStartupModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addStTitle" style="border-color:rgba(0,240,255,0.45)">
+      <div class="modal-header">
+        <h3 id="addStTitle">Aggiungi programma all'avvio</h3>
+        <button id="addStCloseBtn" class="clear-btn" aria-label="Chiudi">×</button>
+      </div>
+      <div class="form-stack">
+        <label class="form-field">
+          <span class="detail-k">Nome voce</span>
+          <input id="addStName" type="text" class="hud-input" placeholder="Es. VRAM Pulse" autocomplete="off">
+        </label>
+        <div class="form-field">
+          <span class="detail-k">File eseguibile o script (.exe, .bat, .vbs, .lnk)</span>
+          <div class="path-row">
+            <input id="addStPath" type="text" class="hud-input" placeholder="C:\Percorso\app.exe" autocomplete="off">
+            <button id="addStBrowseBtn" type="button" class="hud-btn small">Sfoglia…</button>
+          </div>
+        </div>
+        <label class="form-field">
+          <span class="detail-k">Argomenti opzionali</span>
+          <input id="addStArgs" type="text" class="hud-input" placeholder="Es. --minimized" autocomplete="off">
+        </label>
+        <label class="form-field">
+          <span class="detail-k">Ambito</span>
+          <select id="addStScope" class="hud-select" style="width:100%">
+            <option value="user" selected>Utente corrente — HKCU\Run (consigliato, no Admin)</option>
+            <option value="machine">Tutti gli utenti — HKLM\Run (richiede Admin)</option>
+          </select>
+        </label>
+        <div id="addStPreview" class="cmd-preview mono"></div>
+      </div>
+      <div class="modal-actions" style="margin-top:16px">
+        <button id="addStSelfFillBtn" type="button" class="hud-btn" style="margin-right:auto">Usa VRAM Pulse</button>
+        <button id="addStCancelBtn" type="button" class="hud-btn">Annulla</button>
+        <button id="addStConfirmBtn" type="button" class="hud-btn accent">Aggiungi</button>
       </div>
     </div>
   </div>
