@@ -2,12 +2,83 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
+import threading
 import time
+from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any, Callable
 
 import psutil
+
+_HAS_WIN32 = os.name == "nt"
+_MIB = 1024 * 1024
+_UNIX_TO_FILETIME_DIFF = 11644473600
+
+if _HAS_WIN32:
+    _pt_k32 = ctypes.WinDLL("kernel32")
+    _pt_psapi = ctypes.WinDLL("psapi")
+
+    class _PT_PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    class _PT_PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    _pt_k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    _pt_k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _pt_k32.Process32FirstW.restype = wintypes.BOOL
+    _pt_k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PT_PROCESSENTRY32W)]
+    _pt_k32.Process32NextW.restype = wintypes.BOOL
+    _pt_k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PT_PROCESSENTRY32W)]
+    _pt_k32.OpenProcess.restype = wintypes.HANDLE
+    _pt_k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _pt_k32.CloseHandle.restype = wintypes.BOOL
+    _pt_k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _pt_k32.GetProcessTimes.restype = wintypes.BOOL
+    _pt_k32.GetProcessTimes.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+        ctypes.POINTER(wintypes.FILETIME),
+    ]
+    _pt_psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    _pt_psapi.GetProcessMemoryInfo.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_PT_PROCESS_MEMORY_COUNTERS),
+        wintypes.DWORD,
+    ]
+    _pt_k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    _pt_k32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
 
 # System-critical processes that must never be terminated from the UI.
 PROTECTED_NAMES: frozenset[str] = frozenset(
@@ -135,6 +206,170 @@ def is_protected_process(pid: int, name: str, self_pid: int | None = None) -> bo
     return name.strip().lower() in PROTECTED_NAMES
 
 
+def _ft_to_int(ft: Any) -> int:
+    return (int(ft.dwHighDateTime) << 32) | int(ft.dwLowDateTime)
+
+
+def _ft_to_unix(ft_int: int) -> float:
+    if ft_int <= 0:
+        return 0.0
+    return max(0.0, (ft_int / 10_000_000.0) - _UNIX_TO_FILETIME_DIFF)
+
+
+def _query_win32_exe(handle: Any) -> str:
+    buf = ctypes.create_unicode_buffer(1024)
+    size = wintypes.DWORD(len(buf))
+    if _pt_k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+        return buf.value
+    return ""
+
+
+def _read_cmdline_and_user(pid: int, name: str, ppid: int, exe_hint: str) -> tuple[str, str, str]:
+    """Read (exe, cmdline, user) once per (pid, create_time) without calling slow ppid/memory_info."""
+    exe = exe_hint
+    cmdline = exe_hint or name
+    user = "SYSTEM" if ppid == 0 else "N/D"
+    try:
+        p = psutil.Process(pid)
+        if not exe:
+            try:
+                exe = p.exe() or ""
+            except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                exe = ""
+        try:
+            parts = p.cmdline()
+            cmdline = " ".join(parts) if parts else (exe or name)
+        except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+            cmdline = exe or name
+        try:
+            u = p.username() or ""
+            if "\\" in u:
+                u = u.split("\\")[-1]
+            if u:
+                user = u
+        except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+            pass
+    except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, OSError):
+        pass
+    return exe, cmdline, user
+
+
+class ProcessMetaCache:
+    """Fast single-snapshot Win32 metadata provider with persistent (pid, create_ft) cache."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._static_cache: dict[tuple[int, int], tuple[str, str, str]] = {}
+
+    def clear(self) -> None:
+        with self._lock:
+            self._static_cache.clear()
+
+    @staticmethod
+    def _snapshot_pids() -> dict[int, tuple[int, str]]:
+        """Take one Toolhelp32 snapshot mapping pid -> (ppid, name) in ~1-2ms."""
+        snap = _pt_k32.CreateToolhelp32Snapshot(0x00000002, 0)
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return {}
+        table: dict[int, tuple[int, str]] = {}
+        pe = _PT_PROCESSENTRY32W()
+        pe.dwSize = ctypes.sizeof(pe)
+        try:
+            if _pt_k32.Process32FirstW(snap, ctypes.byref(pe)):
+                while True:
+                    pid = int(pe.th32ProcessID)
+                    if pid > 0:
+                        table[pid] = (int(pe.th32ParentProcessID), pe.szExeFile or f"pid_{pid}")
+                    if not _pt_k32.Process32NextW(snap, ctypes.byref(pe)):
+                        break
+        finally:
+            _pt_k32.CloseHandle(snap)
+        return table
+
+    def make_provider(self) -> Callable[[int], ProcMeta | None]:
+        """Return a per-tick metadata lookup backed by one OS process snapshot and static cache."""
+        if not _HAS_WIN32:
+            return read_live_proc_meta
+
+        snap_table = self._snapshot_pids()
+        if not snap_table:
+            return read_live_proc_meta
+
+        with self._lock:
+            for stale_key in [k for k in self._static_cache if k[0] not in snap_table]:
+                self._static_cache.pop(stale_key, None)
+
+        ft_c = wintypes.FILETIME()
+        ft_e = wintypes.FILETIME()
+        ft_k = wintypes.FILETIME()
+        ft_u = wintypes.FILETIME()
+        pmc = _PT_PROCESS_MEMORY_COUNTERS()
+        pmc.cb = ctypes.sizeof(pmc)
+
+        def lookup(pid: int) -> ProcMeta | None:
+            row = snap_table.get(pid)
+            if row is None:
+                return None
+            ppid, name = row
+            create_ft = 0
+            ram_mib = 0.0
+            exe_hint = ""
+            opened = False
+
+            h = _pt_k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if h:
+                opened = True
+                try:
+                    if _pt_k32.GetProcessTimes(
+                        h,
+                        ctypes.byref(ft_c),
+                        ctypes.byref(ft_e),
+                        ctypes.byref(ft_k),
+                        ctypes.byref(ft_u),
+                    ):
+                        create_ft = _ft_to_int(ft_c)
+                    if _pt_psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+                        ram_mib = round(pmc.WorkingSetSize / _MIB, 1)
+                    key = (pid, create_ft)
+                    with self._lock:
+                        cached = self._static_cache.get(key)
+                    if cached is None:
+                        exe_hint = _query_win32_exe(h)
+                finally:
+                    _pt_k32.CloseHandle(h)
+            else:
+                cached = None
+
+            if opened:
+                key = (pid, create_ft)
+                if cached is None:
+                    cached = _read_cmdline_and_user(pid, name, ppid, exe_hint)
+                    with self._lock:
+                        self._static_cache[key] = cached
+                exe, cmdline, user = cached
+            else:
+                exe = ""
+                cmdline = name
+                user = "SYSTEM" if ppid == 0 else "PROTETTO"
+
+            return ProcMeta(
+                pid=pid,
+                ppid=ppid,
+                name=name,
+                exe=exe,
+                cmdline=cmdline,
+                user=user,
+                create_time=_ft_to_unix(create_ft),
+                ram_mib=ram_mib,
+                cpu_pct=0.0,
+            )
+
+        return lookup
+
+
+_DEFAULT_META_CACHE = ProcessMetaCache()
+
+
 def read_live_proc_meta(pid: int) -> ProcMeta | None:
     """Safely read OS metadata for a single PID using psutil."""
     try:
@@ -212,7 +447,7 @@ def build_process_tree(
     if not gpu_stats_by_pid:
         return []
 
-    get_meta = proc_provider or read_live_proc_meta
+    get_meta = proc_provider if proc_provider is not None else _DEFAULT_META_CACHE.make_provider()
     current_pid = os.getpid() if self_pid is None else self_pid
     meta_cache: dict[int, ProcMeta | None] = {}
 

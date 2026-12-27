@@ -23,8 +23,8 @@ _HAS_WIN32 = os.name == "nt"
 _UNIX_TO_FILETIME_DIFF = 11644473600
 
 if _HAS_WIN32:
-    _k32 = ctypes.windll.kernel32
-    _psapi = ctypes.windll.psapi
+    _k32 = ctypes.WinDLL("kernel32")
+    _psapi = ctypes.WinDLL("psapi")
 
     class _PROCESSENTRY32W(ctypes.Structure):
         _fields_ = [
@@ -105,17 +105,18 @@ def _filetime_to_unix(ft_int: int) -> float:
     return max(0.0, (ft_int / 10_000_000.0) - _UNIX_TO_FILETIME_DIFF)
 
 
-def _read_static_meta(pid: int, name: str, ppid: int) -> tuple[str, str, str]:
+def _read_static_meta(pid: int, name: str, ppid: int, exe_hint: str = "") -> tuple[str, str, str]:
     """Read (exe, cmdline, user) once per PID (fast on Windows; cached by caller)."""
-    exe = ""
-    cmdline = name
+    exe = exe_hint
+    cmdline = exe_hint or name
     user = "SYSTEM" if ppid == 0 else "N/D"
     try:
         p = psutil.Process(pid)
-        try:
-            exe = p.exe() or ""
-        except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
-            exe = ""
+        if not exe:
+            try:
+                exe = p.exe() or ""
+            except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
+                exe = ""
         try:
             parts = p.cmdline()
             cmdline = " ".join(parts) if parts else (exe or name)
@@ -254,9 +255,12 @@ class _CpuTempReader:
     _QUERY = "SELECT Name, Value, Identifier FROM Sensor WHERE SensorType = 'Temperature'"
     _NAMESPACES = ("OpenHardwareMonitor", "LibreHardwareMonitor")
 
-    def __init__(self, retry_interval_sec: float = 15.0) -> None:
+    def __init__(self, retry_interval_sec: float = 15.0, min_interval_sec: float = 2.5) -> None:
         self._retry_interval = retry_interval_sec
+        self._min_interval = max(0.5, float(min_interval_sec))
         self._next_probe_ts = 0.0
+        self._last_read_ts = 0.0
+        self._last_result: tuple[float | None, str | None] = (None, None)
         self._active_ns: str | None = None
         self._wmi_by_tid: dict[int, Any] = {}
         self._coinit_tids: set[int] = set()
@@ -298,6 +302,9 @@ class _CpuTempReader:
         """Return (temp_c, source_name) or (None, None) when no supported WMI sensor is active."""
         if not _HAS_WMI:
             return (None, None)
+        now = time.monotonic()
+        if self._last_read_ts > 0.0 and (now - self._last_read_ts) < self._min_interval:
+            return self._last_result
         svc, ns = self._connect_for_thread()
         if svc is None or ns is None:
             return (None, None)
@@ -325,11 +332,16 @@ class _CpuTempReader:
                 if 5.0 <= val <= 130.0 and score > best_score:
                     best_score = score
                     best_temp = round(val, 1)
-            return (best_temp, ns if best_temp is not None else None)
+            res = (best_temp, ns if best_temp is not None else None)
+            self._last_result = res
+            self._last_read_ts = now
+            return res
         except Exception:
             tid = threading.get_ident()
             self._wmi_by_tid.pop(tid, None)
             self._next_probe_ts = time.monotonic() + self._retry_interval
+            self._last_result = (None, None)
+            self._last_read_ts = 0.0
             return (None, None)
 
     def close(self) -> None:
@@ -494,6 +506,10 @@ class SystemMonitor:
         self._cpu_time_prev: dict[tuple[int, int], int] = {}
         self._last_scan_ts = 0.0
         self._last_proc_count = 0
+        self._last_per_core: list[float] = []
+        self._last_swap: tuple[float, float, float] = (0.0, 0.0, 0.0)
+        self._last_fallback_mhz = 0.0
+        self._last_temp: tuple[float | None, str | None] = (None, None)
         self._ram_hw: dict[str, Any] = {
             "ram_speed_mhz": None,
             "ram_dimm_count": 0,
@@ -517,18 +533,38 @@ class SystemMonitor:
             self._meta_cache.clear()
             self._cpu_time_prev.clear()
 
-    def sample_global(self) -> dict[str, Any]:
-        """Fast global CPU/RAM/clock snapshot (safe to run every 1s always)."""
+    def sample_global(self, include_details: bool = True, read_temp: bool = True) -> dict[str, Any]:
+        """Fast global CPU/RAM/clock snapshot.
+
+        Pass include_details=False when UI CPU tab is not active/visible to skip per-core/swap/pids work.
+        """
         cpu_pct = round(float(psutil.cpu_percent(interval=None)), 1)
-        per_core = [round(float(x), 1) for x in psutil.cpu_percent(interval=None, percpu=True)]
         vm = psutil.virtual_memory()
-        sw = psutil.swap_memory()
-        freq = psutil.cpu_freq()
-        fallback_mhz = float(freq.current) if freq and freq.current else 0.0
+
+        if include_details:
+            per_core = [round(float(x), 1) for x in psutil.cpu_percent(interval=None, percpu=True)]
+            sw = psutil.swap_memory()
+            swap_vals = (round(sw.total / _MIB, 1), round(sw.used / _MIB, 1), round(float(sw.percent), 1))
+            freq = psutil.cpu_freq()
+            fallback_mhz = float(freq.current) if freq and freq.current else self._last_fallback_mhz
+            proc_count = len(psutil.pids())
+            self._last_per_core = per_core
+            self._last_swap = swap_vals
+            self._last_fallback_mhz = fallback_mhz
+            self._last_proc_count = proc_count
+        else:
+            per_core = self._last_per_core
+            swap_vals = self._last_swap
+            fallback_mhz = self._last_fallback_mhz
+            proc_count = self._last_proc_count
 
         with self._lock:
             live_mhz, base_mhz, perf_pct = self._pdh_clock.read(fallback_mhz)
-            cpu_temp_c, cpu_temp_src = self._temp_reader.read()
+            if read_temp:
+                cpu_temp_c, cpu_temp_src = self._temp_reader.read()
+                self._last_temp = (cpu_temp_c, cpu_temp_src)
+            else:
+                cpu_temp_c, cpu_temp_src = self._last_temp
             ram_hw = dict(self._ram_hw)
 
         uptime_sec = int(max(0.0, time.time() - float(psutil.boot_time())))
@@ -550,31 +586,47 @@ class SystemMonitor:
             "ram_speed_mhz": ram_hw["ram_speed_mhz"],
             "ram_dimm_count": ram_hw["ram_dimm_count"],
             "ram_dimm_summary": ram_hw["ram_dimm_summary"],
-            "swap_total_mib": round(sw.total / _MIB, 1),
-            "swap_used_mib": round(sw.used / _MIB, 1),
-            "swap_pct": round(float(sw.percent), 1),
+            "swap_total_mib": swap_vals[0],
+            "swap_used_mib": swap_vals[1],
+            "swap_pct": swap_vals[2],
             "uptime_sec": uptime_sec,
-            "process_count": len(psutil.pids()),
+            "process_count": proc_count,
         }
 
+    def get_process_detail(self, pid: int) -> dict[str, str]:
+        """Return full (exe, cmdline, user) for one PID from cache or live lookup."""
+        with self._lock:
+            for (k_pid, _), meta in self._meta_cache.items():
+                if k_pid == pid:
+                    return {"exe": meta[0], "cmdline": meta[1], "user": meta[2]}
+        exe, cmdline, user = _read_static_meta(pid, f"pid_{pid}", 0)
+        return {"exe": exe, "cmdline": cmdline, "user": user}
+
     def _warm_metadata_bg(self, pending: list[tuple[tuple[int, int], int, str, int, str]]) -> None:
-        """Populate cmdline and username asynchronously so the first Tab 2 render stays ~40ms."""
+        """Populate cmdline and username asynchronously in small chunks without starving locks."""
+        batch: list[tuple[tuple[int, int], tuple[str, str, str]]] = []
         try:
-            for key, pid, name, ppid, exe_hint in pending:
-                exe, cmdline, user = _read_static_meta(pid, name, ppid)
-                if not exe and exe_hint:
-                    exe = exe_hint
-                    if cmdline == name:
-                        cmdline = exe_hint
+            for idx, (key, pid, name, ppid, exe_hint) in enumerate(pending):
+                exe, cmdline, user = _read_static_meta(pid, name, ppid, exe_hint=exe_hint)
+                batch.append((key, (exe, cmdline, user)))
+                if len(batch) >= 24:
+                    with self._lock:
+                        for bkey, bval in batch:
+                            if bkey in self._meta_cache:
+                                self._meta_cache[bkey] = bval
+                    batch.clear()
+                    time.sleep(0.004)
+            if batch:
                 with self._lock:
-                    if key in self._meta_cache:
-                        self._meta_cache[key] = (exe, cmdline, user)
+                    for bkey, bval in batch:
+                        if bkey in self._meta_cache:
+                            self._meta_cache[bkey] = bval
         finally:
             with self._lock:
                 self._meta_warming = False
 
     def sample_processes(self) -> list[dict[str, Any]]:
-        """Fast Win32 snapshot (~40ms for 500+ processes) with async metadata enrichment & CPU deltas."""
+        """Fast Win32 snapshot (~25-45ms for 500+ processes) with lock-free OS queries & CPU deltas."""
         if not _HAS_WIN32:
             return []
 
@@ -604,8 +656,16 @@ class SystemMonitor:
             _k32.CloseHandle(snap)
 
         now_ts = time.monotonic()
+        with self._lock:
+            elapsed = (now_ts - self._last_scan_ts) if self._last_scan_ts > 0 else 0.0
+            prev_cpu = dict(self._cpu_time_prev)
+            meta_snapshot = dict(self._meta_cache)
+
+        divisor = elapsed * float(max(1, self._threads)) if elapsed > 0.05 else 0.0
         entries: list[dict[str, Any]] = []
         alive_keys: set[tuple[int, int]] = set()
+        next_cpu: dict[tuple[int, int], int] = {}
+        new_meta: dict[tuple[int, int], tuple[str, str, str]] = {}
         pending_meta: list[tuple[tuple[int, int], int, str, int, str]] = []
         ft_c = wintypes.FILETIME()
         ft_e = wintypes.FILETIME()
@@ -614,79 +674,70 @@ class SystemMonitor:
         pmc = _PROCESS_MEMORY_COUNTERS()
         pmc.cb = ctypes.sizeof(pmc)
 
+        for pid, ppid, threads, name in raw_rows:
+            ram_mib = 0.0
+            create_ft = 0
+            cpu_total_100ns = 0
+            exe_fast = ""
+            h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if h:
+                try:
+                    if _psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+                        ram_mib = round(pmc.WorkingSetSize / _MIB, 1)
+                    if _k32.GetProcessTimes(
+                        h,
+                        ctypes.byref(ft_c),
+                        ctypes.byref(ft_e),
+                        ctypes.byref(ft_k),
+                        ctypes.byref(ft_u),
+                    ):
+                        create_ft = _filetime_to_int(ft_c)
+                        cpu_total_100ns = _filetime_to_int(ft_k) + _filetime_to_int(ft_u)
+                    key_probe = (pid, create_ft)
+                    if key_probe not in meta_snapshot:
+                        exe_fast = _query_exe_path(h)
+                finally:
+                    _k32.CloseHandle(h)
+
+            key = (pid, create_ft)
+            alive_keys.add(key)
+
+            cpu_pct = 0.0
+            if cpu_total_100ns > 0:
+                next_cpu[key] = cpu_total_100ns
+                prev_val = prev_cpu.get(key)
+                if prev_val is not None and divisor > 0 and cpu_total_100ns >= prev_val:
+                    delta_sec = (cpu_total_100ns - prev_val) / 10_000_000.0
+                    cpu_pct = round(min(100.0, max(0.0, (delta_sec / divisor) * 100.0)), 1)
+
+            meta = meta_snapshot.get(key)
+            if meta is None:
+                fallback_user = "SYSTEM" if ppid == 0 else "N/D"
+                meta = (exe_fast, exe_fast or name, fallback_user)
+                new_meta[key] = meta
+                pending_meta.append((key, pid, name, ppid, exe_fast))
+            exe, cmdline, user = meta
+
+            entries.append(
+                {
+                    "pid": pid,
+                    "ppid": ppid,
+                    "name": name,
+                    "ram_mib": ram_mib,
+                    "cpu_pct": cpu_pct,
+                    "threads": threads,
+                    "exe": exe,
+                    "cmdline": cmdline,
+                    "user": user,
+                    "create_time": _filetime_to_unix(create_ft),
+                }
+            )
+
         with self._lock:
-            elapsed = (now_ts - self._last_scan_ts) if self._last_scan_ts > 0 else 0.0
-            divisor = elapsed * float(max(1, self._threads)) if elapsed > 0.05 else 0.0
-            prev_cpu = self._cpu_time_prev
-            next_cpu: dict[tuple[int, int], int] = {}
-            meta_cache = self._meta_cache
-
-            for pid, ppid, threads, name in raw_rows:
-                ram_mib = 0.0
-                create_ft = 0
-                cpu_total_100ns = 0
-                exe_fast = ""
-                h = _k32.OpenProcess(0x1000 | 0x0400, False, pid)
-                if not h:
-                    h = _k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-                if h:
-                    try:
-                        if _psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
-                            ram_mib = round(pmc.WorkingSetSize / _MIB, 1)
-                        if _k32.GetProcessTimes(
-                            h,
-                            ctypes.byref(ft_c),
-                            ctypes.byref(ft_e),
-                            ctypes.byref(ft_k),
-                            ctypes.byref(ft_u),
-                        ):
-                            create_ft = _filetime_to_int(ft_c)
-                            cpu_total_100ns = _filetime_to_int(ft_k) + _filetime_to_int(ft_u)
-                        key_probe = (pid, create_ft)
-                        if key_probe not in meta_cache:
-                            exe_fast = _query_exe_path(h)
-                    finally:
-                        _k32.CloseHandle(h)
-
-                key = (pid, create_ft)
-                alive_keys.add(key)
-
-                cpu_pct = 0.0
-                if cpu_total_100ns > 0:
-                    next_cpu[key] = cpu_total_100ns
-                    prev_val = prev_cpu.get(key)
-                    if prev_val is not None and divisor > 0 and cpu_total_100ns >= prev_val:
-                        delta_sec = (cpu_total_100ns - prev_val) / 10_000_000.0
-                        cpu_pct = round(min(100.0, max(0.0, (delta_sec / divisor) * 100.0)), 1)
-
-                meta = meta_cache.get(key)
-                if meta is None:
-                    fallback_user = "SYSTEM" if ppid == 0 else "N/D"
-                    meta = (exe_fast, exe_fast or name, fallback_user)
-                    meta_cache[key] = meta
-                    pending_meta.append((key, pid, name, ppid, exe_fast))
-                exe, cmdline, user = meta
-
-                entries.append(
-                    {
-                        "pid": pid,
-                        "ppid": ppid,
-                        "name": name,
-                        "ram_mib": ram_mib,
-                        "cpu_pct": cpu_pct,
-                        "threads": threads,
-                        "exe": exe,
-                        "cmdline": cmdline,
-                        "user": user,
-                        "create_time": _filetime_to_unix(create_ft),
-                    }
-                )
-
-            # Prune dead PID metadata entries
-            for stale_key in list(meta_cache.keys()):
-                if stale_key not in alive_keys:
-                    meta_cache.pop(stale_key, None)
-
+            for k, v in new_meta.items():
+                self._meta_cache.setdefault(k, v)
+            for stale_key in [k for k in self._meta_cache if k not in alive_keys]:
+                self._meta_cache.pop(stale_key, None)
             self._cpu_time_prev = next_cpu
             self._last_scan_ts = now_ts
             self._last_proc_count = len(entries)

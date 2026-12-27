@@ -281,6 +281,9 @@ class GpuMonitor:
         self._nvml_ready = False
         self._handle: Any = None
         self._gpu_count = 0
+        self._gpu_name: str = "GPU non rilevata"
+        self._driver_version: str = "N/D"
+        self._power_limit_w: float = 0.0
         self._pdh = _PdhGpuReader()
         self._selected_luid: str | None = None
         self._init_nvml()
@@ -298,6 +301,19 @@ class GpuMonitor:
             idx = min(self._gpu_index, self._gpu_count - 1)
             self._handle = pynvml.nvmlDeviceGetHandleByIndex(idx)
             self._nvml_ready = True
+            try:
+                self._gpu_name = _decode_str(pynvml.nvmlDeviceGetName(self._handle))
+            except Exception:
+                self._gpu_name = "NVIDIA GPU"
+            try:
+                self._driver_version = _decode_str(pynvml.nvmlSystemGetDriverVersion())
+            except Exception:
+                self._driver_version = "N/D"
+            try:
+                lim_mw = pynvml.nvmlDeviceGetPowerManagementLimit(self._handle)
+                self._power_limit_w = round(float(lim_mw) / 1000.0, 0)
+            except Exception:
+                self._power_limit_w = 0.0
             return True
         except Exception:
             self._nvml_ready = False
@@ -378,15 +394,18 @@ class GpuMonitor:
     ) -> str:
         return classify_api_type(pid, engines, compute_pids, graphics_pids)
 
-    def sample(self) -> tuple[dict[str, Any], dict[int, dict[str, Any]]]:
-        """Collect one snapshot returning (gpu_info, per_pid_gpu_stats)."""
+    def sample(self, include_processes: bool = True) -> tuple[dict[str, Any], dict[int, dict[str, Any]]]:
+        """Collect one snapshot returning (gpu_info, per_pid_gpu_stats).
+
+        Pass include_processes=False for ultra-lightweight (~0.5ms) tray/background polling.
+        """
         with self._lock:
             if not self._nvml_ready:
                 self._init_nvml()
 
             gpu_info: dict[str, Any] = {
-                "name": "GPU non rilevata",
-                "driver": "N/D",
+                "name": self._gpu_name if self._nvml_ready else "GPU non rilevata",
+                "driver": self._driver_version if self._nvml_ready else "N/D",
                 "total_mib": 0,
                 "used_mib": 0,
                 "free_mib": 0,
@@ -396,7 +415,7 @@ class GpuMonitor:
                 "temp_c": 0,
                 "fan_pct": None,
                 "power_w": 0.0,
-                "power_limit_w": 0.0,
+                "power_limit_w": self._power_limit_w if self._nvml_ready else 0.0,
                 "pstate": "N/D",
                 "clock_graphics_mhz": None,
                 "clock_mem_mhz": None,
@@ -411,9 +430,6 @@ class GpuMonitor:
 
             if self._nvml_ready and self._handle is not None:
                 try:
-                    gpu_info["name"] = _decode_str(pynvml.nvmlDeviceGetName(self._handle))
-                    gpu_info["driver"] = _decode_str(pynvml.nvmlSystemGetDriverVersion())
-
                     mem = pynvml.nvmlDeviceGetMemoryInfo(self._handle)
                     total_mib = int(round(mem.total / _MIB))
                     used_mib = int(round(mem.used / _MIB))
@@ -445,45 +461,43 @@ class GpuMonitor:
                         pass
 
                     try:
-                        gpu_info["fan_pct"] = int(pynvml.nvmlDeviceGetFanSpeed(self._handle))
-                    except Exception:
-                        gpu_info["fan_pct"] = None
-
-                    try:
                         pwr_mw = pynvml.nvmlDeviceGetPowerUsage(self._handle)
                         gpu_info["power_w"] = round(float(pwr_mw) / 1000.0, 1)
                     except Exception:
                         pass
 
-                    try:
-                        lim_mw = pynvml.nvmlDeviceGetPowerManagementLimit(self._handle)
-                        gpu_info["power_limit_w"] = round(float(lim_mw) / 1000.0, 0)
-                    except Exception:
-                        pass
+                    if include_processes:
+                        try:
+                            gpu_info["fan_pct"] = int(pynvml.nvmlDeviceGetFanSpeed(self._handle))
+                        except Exception:
+                            gpu_info["fan_pct"] = None
 
-                    try:
-                        ps = pynvml.nvmlDeviceGetPerformanceState(self._handle)
-                        gpu_info["pstate"] = f"P{int(ps)}"
-                    except Exception:
-                        pass
+                        try:
+                            ps = pynvml.nvmlDeviceGetPerformanceState(self._handle)
+                            gpu_info["pstate"] = f"P{int(ps)}"
+                        except Exception:
+                            pass
 
-                    try:
-                        gpu_info["clock_graphics_mhz"] = int(
-                            pynvml.nvmlDeviceGetClockInfo(
-                                self._handle, pynvml.NVML_CLOCK_GRAPHICS
+                        try:
+                            gpu_info["clock_graphics_mhz"] = int(
+                                pynvml.nvmlDeviceGetClockInfo(
+                                    self._handle, pynvml.NVML_CLOCK_GRAPHICS
+                                )
                             )
-                        )
-                        gpu_info["clock_mem_mhz"] = int(
-                            pynvml.nvmlDeviceGetClockInfo(self._handle, pynvml.NVML_CLOCK_MEM)
-                        )
-                    except Exception:
-                        pass
+                            gpu_info["clock_mem_mhz"] = int(
+                                pynvml.nvmlDeviceGetClockInfo(self._handle, pynvml.NVML_CLOCK_MEM)
+                            )
+                        except Exception:
+                            pass
 
-                    nvml_mem, compute_pids, graphics_pids = self._read_nvml_processes()
+                        nvml_mem, compute_pids, graphics_pids = self._read_nvml_processes()
                 except Exception as exc:
                     gpu_info["nvml_status"] = f"error: {exc}"
                     self._nvml_ready = False
                     self._handle = None
+
+            if not include_processes:
+                return gpu_info, {}
 
             pdh_data = self._pdh.read()
             gpu_info["pdh_status"] = pdh_data["status"]

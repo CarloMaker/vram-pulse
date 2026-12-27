@@ -44,6 +44,10 @@ def _apply_windows_dark_titlebar(title: str) -> None:
         pass
 
 
+def _should_start_minimized(argv: list[str]) -> bool:
+    return any(a.lower() in ("-minimized", "--minimized", "/minimized", "--tray", "-tray") for a in argv)
+
+
 def main() -> int:
     _set_app_user_model_id("CarloMaker.VRAMPulse")
     res_root = _resource_root()
@@ -56,8 +60,10 @@ def main() -> int:
             print(msg, file=sys.stderr)
         return 1
 
+    start_minimized = _should_start_minimized(sys.argv[1:])
     title = "VRAM Pulse — System Telemetry HUD"
     controller = AppController()
+    controller.set_window_visible(not start_minimized, notify_ui=False)
     api = JsApi(controller)
 
     window = webview.create_window(
@@ -67,6 +73,7 @@ def main() -> int:
         width=1360,
         height=860,
         min_size=(980, 660),
+        hidden=start_minimized,
         background_color="#050811",
         text_select=False,
     )
@@ -76,6 +83,7 @@ def main() -> int:
         if controller.quitting:
             return True
         if bool(controller.config.get().get("minimize_to_tray", True)):
+            controller.set_window_visible(False)
             try:
                 window.hide()
             except Exception:
@@ -87,8 +95,17 @@ def main() -> int:
     def on_shown() -> None:
         _apply_windows_dark_titlebar(title)
 
+    def on_minimized() -> None:
+        controller.set_window_visible(False)
+
+    def on_restored() -> None:
+        _apply_windows_dark_titlebar(title)
+        controller.set_window_visible(True)
+
     window.events.closing += on_closing
     window.events.shown += on_shown
+    window.events.minimized += on_minimized
+    window.events.restored += on_restored
 
     controller.start()
     try:
